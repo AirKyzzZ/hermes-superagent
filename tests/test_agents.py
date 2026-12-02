@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import runpy
+import shlex
 import subprocess
 import sys
 import time
@@ -69,6 +70,34 @@ def test_the_hook_never_fails_and_never_writes_garbage(sessions: Path, payload: 
     done = hook(payload)
     assert done.returncode == 0 and done.stdout == ""
     assert not sessions.exists() or not any(sessions.iterdir())
+
+
+def test_the_hook_reads_utf8_whatever_the_console_code_page(sessions: Path) -> None:
+    said = "Prêt à fusionner ? 📁 ✅"
+    done = subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT)],
+        input=json.dumps(event("Stop", last_assistant_message=said), ensure_ascii=False).encode("utf-8"),
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+        timeout=30,
+        check=False,
+    )
+    assert done.returncode == 0
+    [line] = lines(sessions)
+    assert line["event"] == "Stop" and line["text"] == said
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake git is a shell script")
+def test_a_branch_name_the_probe_cant_decode_never_sinks_the_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nprintf 'caf\\303\\201-\\377\\n'\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    probe = runpy.run_path(str(PROBE_SCRIPT))
+    assert probe["branch"](str(tmp_path), {}, time.monotonic() + 10) == "caf\u00c1-\ufffd"
 
 
 def test_the_hook_keeps_the_question_being_asked(sessions: Path) -> None:
@@ -264,12 +293,48 @@ notify_detail = true
     assert "is waiting: Merge [your PR] (https:\u200b//evil\u200b.com/pr)? (it-" in sent.read_text(encoding="utf-8")
 
 
+def test_the_hook_and_its_settings_print_without_a_home(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["agents", "--hook-script"]) == 0
+    assert capsys.readouterr().out == HOOK_SCRIPT.read_text()
+    assert main(["agents", "--hook-settings"]) == 0
+    assert set(json.loads(capsys.readouterr().out)["hooks"]) == set(HOOK_EVENTS)
+
+
 def test_the_cli_prints_the_hook_and_its_settings(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     assert main(["--home", str(tmp_path), "agents", "--hook-settings"]) == 0
     settings = json.loads(capsys.readouterr().out)
     assert set(settings["hooks"]) == set(HOOK_EVENTS)
     assert main(["--home", str(tmp_path), "agents", "--hook-script"]) == 0
     assert capsys.readouterr().out == HOOK_SCRIPT.read_text()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Claude Code runs hook commands through a POSIX shell")
+def test_a_missing_hook_script_never_blocks_claude_code(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    assert main(["--home", str(tmp_path), "agents", "--hook-settings"]) == 0
+    hooks = json.loads(capsys.readouterr().out)["hooks"]
+    commands = {entry["hooks"][0]["command"] for event in HOOK_EVENTS for entry in hooks[event]}
+    assert len(commands) == 1
+    command = commands.pop().replace("python3 ", shlex.quote(sys.executable) + " ")
+    home = tmp_path / "machine"
+    home.mkdir()
+
+    def run() -> int:
+        return subprocess.run(
+            ["/bin/sh", "-c", command],
+            input=json.dumps({"session_id": "s", "hook_event_name": "UserPromptSubmit"}),
+            capture_output=True,
+            text=True,
+            env={key: value for key, value in os.environ.items() if key != "SUPERAGENT_SESSIONS_DIR"}
+            | {"HOME": str(home)},
+            timeout=30,
+            check=False,
+        ).returncode
+
+    assert run() == 0
+    (home / ".superagent").mkdir()
+    (home / ".superagent" / "hook.py").write_text(HOOK_SCRIPT.read_text())
+    assert run() == 0
+    assert (home / ".superagent" / "sessions" / "s.jsonl").read_text().count("UserPromptSubmit") == 1
 
 
 FAKE_SSH = """#!{python}
