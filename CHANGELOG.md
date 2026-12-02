@@ -15,12 +15,14 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 
 ### Changed
 
+- The panel's card for a Claude Code session that needs you quotes what it's asking or its last message, redacted and cut to 280 characters, as `superagent agents` already shows it. Before, a waiting card only said `waiting`, and the quote showed a rate limit's error only with `notify_detail`, which still only governs what goes to chat.
 - The router's prompt is delegation-first: its context is kept for talking and deciding, anything with more than one step goes to a worker, and each goal is written as a complete brief in English. The worker brief now says who relays for whom, then lists goal, context, what done means, constraints and how to report. `[worker] on_behalf_of` sets the name both use.
 - Links in text a model or a stranger wrote, such as a worker's report, an escalation, a session's question, a worker brief or an item's title, reach chat unclickable. Every `](` becomes `] (`, so a masked link shows its address, tags such as `<a href>` are broken so Telegram can't render them, and an address after a scheme such as `https:` or `mailto:` gets a zero-width space after the colon and before each dot of its host, so the app neither links nor previews it. A copied address needs those characters removed. A bare domain such as `example.com` is left as it is, and some apps still link it.
 - The panel's header judges the tick the way `doctor` does: amber before the first tick, red once the last one finished more than 15 minutes ago or one ran past its deadline without finishing, and "a tick has been running for ..." while one runs. Before, it read "no tick yet" during every tick and after one was killed, and never flagged a timer that had stopped.
 
 ### Fixed
 
+- The hooks block `agents --hook-settings` prints ends its command with `|| true`. Before, a missing `~/.superagent/hook.py`, deleted or never copied, made Python exit 2, which Claude Code reads as blocking, so every prompt, tool call and stop on that machine was refused. Merge the new block over the old one on each machine.
 - The panel answers behind a proxy on another port, such as `tailscale serve --https=8443` when 443 is taken: a bare `--allow-host` name is answered on any port, `name:port` only on that port, a refused request's `421` names the `Host` it saw, and actions come from any `Origin` the panel answers to.
 - A config value of the wrong type, such as `argv = 1` or `pass_strangers = "false"`, is refused like any other bad edit, so the plugin keeps running on the last good config instead of crashing or reading `"false"` as true.
 - Unknown keys in `[briefs]` are refused, like everywhere else.
@@ -31,8 +33,10 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 - A stop that can't list processes after SIGTERM, because `ps` timed out or failed, still sends SIGKILL, and still reports the worker as possibly running unless a later listing shows it gone.
 - A command such as `tick`, `status`, `brief`, `panel` or `ledger` run before `setup` says in one line to run setup first and exits 2, instead of a traceback, and `doctor` says the same in its failed config check. A broken config with no last good copy to fall back on is a one-line error too.
 - An `agents` host that ssh can't reach or log in to now says so in `doctor` and in poll errors, with the command to try by hand, instead of "the probe exited 255". A missing `python3` and output that isn't JSON, such as a shell banner, are named too.
+- The hook reads Claude Code's event as UTF-8 on Windows too. Windows Python decoded it in the console's code page, so accents came out garbled and an event with characters such as 📁 was dropped, which left a session that had finished its turn showing as working, then stuck. The probe reads `git`'s branch name as UTF-8 too, so a branch it can't decode no longer drops every session on that host.
 - A session on a Windows host is named after its folder on the board and in the panel, not its whole `C:\` path.
 - An `agents` host whose errors aren't UTF-8, such as Windows in its own code page, now shows them instead of a decoding error.
+- `superagent agents --hook-script` and `--hook-settings` work without `--home`, as setup's next steps and `doctor`'s hint print them. Before, outside Hermes they exited 2 with `--home is required`, and the printed `> ~/.superagent/hook.py` left an empty hook that never recorded anything.
 
 ## [0.1.0] - 2026-11-10
 
