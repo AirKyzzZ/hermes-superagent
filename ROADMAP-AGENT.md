@@ -40,7 +40,7 @@ The working plan of the agent that maintains this repo between the owner's revie
 | Read-only panel on localhost: what needs you, flow, workers, sessions, ledger, sources, feed | #83 |
 | Projects as cards, a drawer per project, each worker's conversation | #80 |
 | Saved token, `--allow-host` for `tailscale serve` | #81 |
-| Actions from the panel: answer a blocked worker, cancel, accept a held snapshot, snooze | next |
+| Actions from the panel: answer a blocked worker, cancel, accept a held snapshot, snooze | #93 |
 | A systemd user unit and a screenshot in the README | next |
 | The model-side transcript of a Hermes worker, once Hermes exposes sessions in a stable way | later |
 
