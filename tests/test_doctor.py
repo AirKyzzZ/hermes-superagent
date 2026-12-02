@@ -272,6 +272,18 @@ def test_doctor_reports_a_message_that_keeps_failing_to_send(tmp_path: Path) -> 
     assert outbox.status is Status.FAIL and "failed to send" in outbox.detail
 
 
+def test_doctor_shows_the_most_recent_send_failure_not_the_newest_message(tmp_path: Path) -> None:
+    home = write(tmp_path / "sa", '[channels]\nalerts = "discord:1"\n')
+    store = open_runtime(home).store
+    store.raise_alert_now("a", "first", "discord:1")
+    store.raise_alert_now("b", "second", "discord:1")
+    first, second = store.pending_outbox()
+    store.record_send_failure(first.seq, "first broke")
+    store.record_send_failure(second.seq, "second broke")
+    store.record_send_failure(first.seq, "first broke again")
+    assert "last: first broke again" in named(diagnose(home), "outbox").detail
+
+
 def test_an_agents_host_warns_until_its_hook_has_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sessions = tmp_path / "sessions"
     monkeypatch.setenv("SUPERAGENT_SESSIONS_DIR", str(sessions))
