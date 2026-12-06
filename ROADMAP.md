@@ -22,7 +22,7 @@ Each connector reads one tool into the ledger, so nothing it shows gets lost. [d
 | Markdown task file | `markdown`, no CLI | an open `- [ ]` task in a file, a folder or an Obsidian vault | Done |
 | Gmail | `gog`, one block per account | an inbox thread, closed once it's archived or trashed | Done |
 | Google Calendar | `gog`, one block per account | an event in the next few days, info | Done |
-| Any calendar shared as a link | an ICS URL | an event, info | Wanted |
+| Any calendar shared as a link | an ICS URL through `curl` | an event, info | Done |
 | WhatsApp | `wacli`, read only | a chat with a listed contact whose last message isn't yours, closed once you reply | Done |
 | Zepp | a `command` preset | last night's sleep and other daily readings, info | Wanted |
 | Anki | AnkiConnect through `curl` | today's due cards, info | Done |
