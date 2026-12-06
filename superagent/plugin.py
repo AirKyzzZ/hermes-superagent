@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .briefwriter import BriefWriter
-from .cli import run, setup_parser
+from .cli import cli_name, run, setup_parser
 from .config import ConfigError, load_config
 from .digest import DigestError, build_digest, send_digest
 from .domain import ReportState, Ticket, Trigger
@@ -161,7 +161,7 @@ class Plugin:
         return Path(plugin_data_dir(PLUGIN_NAME))
 
     def runtime(self) -> Runtime:
-        return open_runtime(self.home())
+        return open_runtime(self.home(), cli_name(inside_hermes=True))
 
     def worker_identity(self) -> WorkerIdentity:
         identity = identity_from_workdir(Path(self.ctx.session_cwd() or ".").resolve())

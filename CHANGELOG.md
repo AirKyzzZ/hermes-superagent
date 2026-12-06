@@ -39,6 +39,7 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 - A session on a Windows host is named after its folder on the board and in the panel, not its whole `C:\` path.
 - An `agents` host whose errors aren't UTF-8, such as Windows in its own code page, now shows them instead of a decoding error.
 - `superagent agents --hook-script` and `--hook-settings` work without `--home`, as setup's next steps and `doctor`'s hint print them. Before, outside Hermes they exited 2 with `--home is required`, and the printed `> ~/.superagent/hook.py` left an empty hook that never recorded anything.
+- Hints that name a command, such as `see superagent outbox` in `doctor` or `ledger accept` in a held-snapshot alert, now print it with the command and `--home` they ran with, such as `hermes superagent --home ~/superagent outbox`, so they work when copied.
 
 ## [0.1.0] - 2026-11-10
 

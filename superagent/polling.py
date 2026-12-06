@@ -40,6 +40,8 @@ def poll_sources(
     connectors: Mapping[str, Connector],
     budget_seconds: float,
     notify: Notify | None = None,
+    *,
+    command: str = "superagent",
 ) -> list[SourceWarning]:
     deadline = time.monotonic() + budget_seconds
     states = {spec.name: ledger.source(spec.name) for spec in specs}
@@ -59,12 +61,12 @@ def poll_sources(
                     "half of [tick] deadline_seconds, so it never runs: lower its timeout or raise the deadline",
                 )
             else:
-                poll_one(ledger, spec, connector, state, deadline, notify)
+                poll_one(ledger, spec, connector, state, deadline, notify, command=command)
         except Exception:
             logger.exception("polling %s failed outside the connector", spec.name)
     warnings: list[SourceWarning] = []
     for spec in specs:
-        warnings += source_health(spec, ledger.source(spec.name), time.time())
+        warnings += source_health(spec, ledger.source(spec.name), time.time(), command)
     return warnings
 
 
@@ -75,6 +77,8 @@ def poll_one(
     state: SourceState,
     deadline: float | None = None,
     notify: Notify | None = None,
+    *,
+    command: str = "superagent",
 ) -> None:
     ledger.begin_poll(spec.name)
     try:
@@ -103,7 +107,7 @@ def poll_one(
                 except LedgerError as error:
                     logger.info("left %s as it is: %s", item.id, error)
         if notify is not None and seen_before and spec.channel and fresh:
-            notify(spec.channel, new_items_message(spec.name, fresh))
+            notify(spec.channel, new_items_message(spec.name, fresh, command))
         if poll.problems:
             extra = len(poll.problems) - PROBLEMS_SHOWN
             raise PollProblem("; ".join(poll.problems[:PROBLEMS_SHOWN]) + (f" (+{extra} more)" if extra > 0 else ""))
@@ -127,10 +131,10 @@ def poll_one(
         confirm_vanished(ledger, spec, connector, deadline)
 
 
-def new_items_message(name: str, items: Sequence[Item]) -> str:
+def new_items_message(name: str, items: Sequence[Item], command: str = "superagent") -> str:
     lines = [f"- {' '.join(redact(item.title).split())[:200]} ({item.handle})" for item in items[:NEW_ITEMS_SHOWN]]
     if len(items) > NEW_ITEMS_SHOWN:
-        lines.append(f"- and {len(items) - NEW_ITEMS_SHOWN} more, see superagent ledger list --connector {name}")
+        lines.append(f"- and {len(items) - NEW_ITEMS_SHOWN} more, see {command} ledger list --connector {name}")
     return "\n".join([f"New in {name} since the last poll:", *lines])
 
 
@@ -164,7 +168,9 @@ def confirm_vanished(ledger: Ledger, spec: ConnectorSpec, connector: Connector, 
         ledger.confirm_round(spec.name, "; ".join(failures)[:300])
 
 
-def source_health(spec: ConnectorSpec, state: SourceState, now: float) -> list[SourceWarning]:
+def source_health(
+    spec: ConnectorSpec, state: SourceState, now: float, command: str = "superagent"
+) -> list[SourceWarning]:
     name = f"connector {spec.name}"
     warnings: list[SourceWarning] = []
     if state.failures >= FAILURES_BEFORE_WARNING:
@@ -177,7 +183,7 @@ def source_health(spec: ConnectorSpec, state: SourceState, now: float) -> list[S
     if state.held_count is not None:
         text = (
             f"{name}: its snapshot shrank from {state.applied_count} to {state.held_count} items, so nothing was "
-            f"marked gone. If that's right, run `superagent ledger accept {spec.name}`"
+            f"marked gone. If that's right, run `{command} ledger accept {spec.name}`"
         )
         warnings.append(SourceWarning(f"{name}: held", text))
     since_new = state.last_new if state.last_new is not None else state.first_attempt

@@ -340,3 +340,11 @@ def test_a_failed_send_and_heartbeat_say_what_the_command_printed(
     runtime.store.drop_message(listed["seq"], "test")
     [heartbeat] = [error for error in tick(open_runtime(home)).errors if error.startswith("heartbeat")]
     assert heartbeat.endswith("exited 22: ping refused") and "secret-check" not in heartbeat
+
+
+def test_the_undelivered_hint_names_the_command_and_home_the_tick_ran_with(tmp_path: Path) -> None:
+    home = home_with_config(tmp_path)
+    runtime = open_runtime(home, "hermes superagent")
+    runtime.store.queue_message("tk-1", "discord:9", "hello")
+    errors = tick(runtime).errors
+    assert any(f"`hermes superagent --home {home} outbox` lists them" in error for error in errors)

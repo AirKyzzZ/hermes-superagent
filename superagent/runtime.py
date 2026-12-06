@@ -14,8 +14,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .brief import BriefSettings, build_brief
-from .config import DB_FILENAME, WORKDIRS_DIRNAME, Config, load_config
+from .config import DB_FILENAME, WORKDIRS_DIRNAME, Config, command_for, load_config
 from .connectors import Connector, build_connector
+from .connectors.agents import AgentsConnector
 from .domain import Ticket
 from .ledger import Ledger
 from .polling import SourceWarning, poll_sources
@@ -44,6 +45,7 @@ class Runtime:
     router: Router
     ledger: Ledger
     connectors: Mapping[str, Connector]
+    command: str = "superagent"
 
     @property
     def store(self) -> Store:
@@ -60,14 +62,18 @@ class TickResult:
     warnings: tuple[str, ...] = ()
 
 
-def open_runtime(home: Path) -> Runtime:
+def open_runtime(home: Path, cli: str = "superagent") -> Runtime:
     config = load_config(home)
     db_path = home / DB_FILENAME
+    command = command_for(cli, home)
     backend = SubprocessBackend(config.worker_argv, home / WORKDIRS_DIRNAME, on_behalf_of=config.on_behalf_of)
-    connectors = {spec.name: build_connector(spec) for spec in config.connectors}
-    return Runtime(
-        home, config, Router(Store(db_path), config.rules, backend, config.max_running), Ledger(db_path), connectors
-    )
+    connectors = {spec.name: _with_command(build_connector(spec), command) for spec in config.connectors}
+    router = Router(Store(db_path), config.rules, backend, config.max_running)
+    return Runtime(home, config, router, Ledger(db_path), connectors, command)
+
+
+def _with_command(connector: Connector, command: str) -> Connector:
+    return replace(connector, command=command) if isinstance(connector, AgentsConnector) else connector
 
 
 class CommandFailed(RuntimeError):
@@ -191,6 +197,7 @@ def _run_phases(runtime: Runtime, judge: DriftJudge | None, assessor: Assessor |
             runtime.connectors,
             budget,
             lambda channel, text: runtime.store.queue_message(SOURCE_TICKET, channel, chat_safe(text)),
+            command=runtime.command,
         )
     except Exception as error:
         logger.exception("polling failed")
@@ -201,6 +208,7 @@ def _run_phases(runtime: Runtime, judge: DriftJudge | None, assessor: Assessor |
             runtime.config.triage,
             runtime.config.area_channels,
             lambda channel, text: runtime.store.queue_message(SOURCE_TICKET, channel, chat_safe(text)),
+            command=runtime.command,
         )
     except Exception as error:
         logger.exception("triage failed")
@@ -244,7 +252,8 @@ def _run_phases(runtime: Runtime, judge: DriftJudge | None, assessor: Assessor |
         errors.append(f"relay: {error}")
     if waiting := runtime.store.failed_send_count():
         errors.append(
-            f"relay: {waiting} message(s) not delivered yet, retrying with backoff. `superagent outbox` lists them"
+            f"relay: {waiting} message(s) not delivered yet, retrying with backoff. "
+            f"`{runtime.command} outbox` lists them"
         )
     try:
         runtime.store.prune_ignored_triggers(IGNORED_TRIGGER_RETENTION_SECONDS)
@@ -278,7 +287,7 @@ def send_brief_when_due(runtime: Runtime, now: float | None = None) -> bool:
 
 def save_brief(runtime: Runtime, day: str, moment: float) -> bool:
     since = runtime.ledger.last_brief(moment) or moment - 86400
-    settings = BriefSettings(runtime.config.stale_after_seconds, runtime.config.brief_timezone)
+    settings = BriefSettings(runtime.config.stale_after_seconds, runtime.config.brief_timezone, runtime.command)
     live = {ticket.id for ticket in runtime.store.live_tickets()}
     brief = build_brief(runtime.ledger, runtime.config.connectors, since, moment, settings, live)
     first, *rest = split_message(brief.text)

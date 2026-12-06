@@ -34,7 +34,7 @@ class Check:
 
 def diagnose(home: Path, *, poll: bool = True, cli: str = "superagent") -> list[Check]:
     try:
-        runtime = open_runtime(home)
+        runtime = open_runtime(home, cli)
     except NotSetUpError as error:
         return [Check("config", Status.FAIL, error.hint(cli))]
     except Exception as error:
@@ -44,7 +44,7 @@ def diagnose(home: Path, *, poll: bool = True, cli: str = "superagent") -> list[
         _config(runtime),
         _outbound(runtime),
         _command("heartbeat", runtime.config.heartbeat_argv, "not set, so nothing outside notices a stopped timer"),
-        tick_check(runtime.home, runtime.config.tick_deadline_seconds, now),
+        tick_check(runtime.home, runtime.config.tick_deadline_seconds, now, runtime.command),
         _alerts(runtime),
         _outbox(runtime),
     ]
@@ -57,7 +57,7 @@ def diagnose(home: Path, *, poll: bool = True, cli: str = "superagent") -> list[
     for spec in runtime.config.connectors:
         checks += [
             Check(spec.name, Status.WARN, warning.text)
-            for warning in source_health(spec, runtime.ledger.source(spec.name), now)
+            for warning in source_health(spec, runtime.ledger.source(spec.name), now, runtime.command)
         ]
     return checks
 
@@ -109,7 +109,7 @@ def _minutes(seconds: float) -> str:
     return "1 minute" if count == 1 else f"{count} minutes"
 
 
-def tick_check(home: Path, deadline: float, now: float) -> Check:
+def tick_check(home: Path, deadline: float, now: float, command: str = "superagent") -> Check:
     record = last_tick(home)
     finished, started = record.get("finished"), record.get("started")
     if isinstance(finished, (int, float)):
@@ -127,7 +127,7 @@ def tick_check(home: Path, deadline: float, now: float) -> Check:
     except OSError:
         configured = now
     status = Status.FAIL if now - configured > TICK_QUIET_SECONDS else Status.WARN
-    return Check("tick", status, "no tick has run yet, schedule superagent tick every few minutes")
+    return Check("tick", status, f"no tick has run yet, schedule {command} tick every few minutes")
 
 
 def _alerts(runtime: Runtime) -> Check:
@@ -144,7 +144,7 @@ def _outbox(runtime: Runtime) -> Check:
     if failing:
         last = runtime.store.last_send_error()
         detail = f"{failing} of {waiting} waiting messages failed to send{', last: ' + last if last else ''}"
-        detail += ", see superagent outbox"
+        detail += f", see {runtime.command} outbox"
         return Check("outbox", Status.FAIL, detail)
     return Check("outbox", Status.OK, f"{waiting} waiting")
 

@@ -539,3 +539,20 @@ def test_a_ledger_from_before_confirm_rotation_is_upgraded(tmp_path: Path) -> No
     ledger = Ledger(path)
     ledger.record("tasks", SourceItem("a", "still works"))
     assert Ledger(path).get("tasks:a").title == "still works"
+
+
+def test_source_hints_name_the_command_for_the_home(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "s.db")
+    spec = ConnectorSpec("tasks", "command", every_seconds=0, channel="discord:1", announce_new=True)
+    command = "hermes superagent --home /srv/sa"
+    sent: list[str] = []
+
+    def poll(*ids: str) -> list[str]:
+        connectors = {spec.name: ScriptedConnector([snapshot(*ids)])}
+        warnings = poll_sources(ledger, [spec], connectors, 60, lambda _, text: sent.append(text), command=command)
+        return [warning.text for warning in warnings]
+
+    poll("seed")
+    poll(*[str(n) for n in range(25)])
+    assert sent[-1].endswith(f"- and 5 more, see {command} ledger list --connector tasks")
+    assert any(text.endswith(f"run `{command} ledger accept tasks`") for text in poll("x"))

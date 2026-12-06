@@ -214,7 +214,7 @@ def run_command(
     if args.superagent_command == "ledger":
         ensure_set_up(home)
         return run_ledger(args, Ledger(home / DB_FILENAME))
-    runtime = open_runtime(home)
+    runtime = open_runtime(home, cli_name(inside_hermes))
     if args.superagent_command == "digest":
         text = build_digest(runtime.store, time.time() - args.hours * 3600, args.hours)
         if args.send:
@@ -234,7 +234,7 @@ def run_command(
             save_brief(runtime, f"manual-{int(now)}", now)
             print("queued for", runtime.config.brief_channel)
             return 0
-        settings = BriefSettings(runtime.config.stale_after_seconds, runtime.config.brief_timezone)
+        settings = BriefSettings(runtime.config.stale_after_seconds, runtime.config.brief_timezone, runtime.command)
         since = runtime.ledger.last_brief(now) or now - 86400
         print(build_brief(runtime.ledger, runtime.config.connectors, since, now, settings).text)
         return 0

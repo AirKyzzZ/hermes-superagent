@@ -21,6 +21,7 @@ _ATTENTION = {state.value for state in ATTENTION_STATES}
 class BriefSettings:
     stale_after: float
     timezone: str
+    command: str = "superagent"
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,11 @@ def build_brief(
 ) -> Brief:
     untracked = {spec.name for spec in specs if not spec.track}
     day = datetime.fromtimestamp(now, ZoneInfo(settings.timezone)).strftime("%a %d %b")
-    problems = [warning.text for spec in specs for warning in source_health(spec, ledger.source(spec.name), now)]
+    problems = [
+        warning.text
+        for spec in specs
+        for warning in source_health(spec, ledger.source(spec.name), now, settings.command)
+    ]
     open_items = [item for item in ledger.items(open_only=True) if item.connector not in untracked]
     counts = {spec.name: sum(1 for item in open_items if item.connector == spec.name) for spec in specs}
     shown: dict[str, Item] = {}
