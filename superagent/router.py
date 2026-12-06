@@ -77,6 +77,10 @@ class Assessor(Protocol):
     def assess(self, batch: Sequence[Trigger], rules: Sequence[SemanticRule]) -> Sequence[Assessment]: ...
 
 
+class TicketEndedError(ValueError):
+    pass
+
+
 class NotAdmittedError(PermissionError):
     pass
 
@@ -139,7 +143,7 @@ class Router:
     def cancel(self, ticket_id: str, by: str) -> Ticket:
         ticket = self.store.get_ticket(ticket_id)
         if ticket.status is TicketStatus.ENDED:
-            raise ValueError(f"ticket {ticket_id} has already ended")
+            raise TicketEndedError(f"ticket {ticket_id} has already ended")
         self.store.end_ticket(ticket_id)
         label = task_label(ticket.id, ticket.goal)
         self.store.queue_message(ticket.id, ticket.channel, chat_safe(shorten(f"Cancelled {label} by {by}")))

@@ -82,6 +82,12 @@ class StaleAssignmentError(PermissionError):
     pass
 
 
+class TicketNotFoundError(KeyError):
+    # KeyError's own str() wraps the message in quotes.
+    def __str__(self) -> str:
+        return str(self.args[0]) if self.args else ""
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -251,7 +257,7 @@ class Store:
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
         if row is None:
-            raise KeyError(f"no such ticket: {ticket_id}")
+            raise TicketNotFoundError(f"no such ticket: {ticket_id}")
         return _ticket_from_row(row)
 
     def list_tickets(self, status: TicketStatus | None = None) -> list[Ticket]:

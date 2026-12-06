@@ -374,7 +374,7 @@ def test_a_locked_database_is_named_without_a_traceback(
         assert main(["--home", str(home), "status"]) == 1
     finally:
         holder.close()
-    assert "superagent.db is held by another process (database is locked)" in capsys.readouterr().err
+    assert "superagent.db is busy or locked (database is locked)" in capsys.readouterr().err
 
 
 def readonly_error() -> None:
@@ -394,11 +394,45 @@ def test_a_read_only_database_is_named_and_other_sqlite_errors_still_raise(
     home = home_with_config(tmp_path)
     monkeypatch.setattr("superagent.cli.open_runtime", lambda home: readonly_error())
     assert main(["--home", str(home), "status"]) == 1
-    assert "superagent.db can't be written (attempt to write a readonly database)" in capsys.readouterr().err
+    assert "superagent.db can't be opened or written (attempt to write a readonly database)" in capsys.readouterr().err
 
     def missing_table(home: Path) -> None:
         sqlite3.connect(":memory:").execute("SELECT * FROM missing")
 
     monkeypatch.setattr("superagent.cli.open_runtime", missing_table)
     with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        main(["--home", str(home), "status"])
+
+
+def test_a_database_that_cannot_be_opened_is_named_without_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from superagent.cli import main
+
+    home = home_with_config(tmp_path)
+    (home / "superagent.db").mkdir()
+    assert main(["--home", str(home), "status"]) == 1
+    assert "superagent.db can't be opened or written (unable to open database file)" in capsys.readouterr().err
+
+
+def test_a_file_the_home_cannot_open_is_named_and_other_permission_errors_still_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from superagent.cli import main
+    from superagent.router import NotAdmittedError
+
+    home = home_with_config(tmp_path)
+
+    def denied(home: Path) -> None:
+        raise PermissionError(13, "Permission denied", str(home / "superagent.toml"))
+
+    monkeypatch.setattr("superagent.cli.open_runtime", denied)
+    assert main(["--home", str(home), "status"]) == 1
+    assert f"can't open {home / 'superagent.toml'} (Permission denied)" in capsys.readouterr().err
+
+    def not_admitted(home: Path) -> None:
+        raise NotAdmittedError("not admitted")
+
+    monkeypatch.setattr("superagent.cli.open_runtime", not_admitted)
+    with pytest.raises(NotAdmittedError):
         main(["--home", str(home), "status"])

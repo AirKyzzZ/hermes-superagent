@@ -26,9 +26,10 @@ from .ledger import Item, ItemState, Ledger, LedgerError
 from .panel import DEFAULT_PORT, allowed_hosts, panel_token, serve, snapshot
 from .parity import PastTask, PastTaskError, compare, load_past_tasks
 from .reporting import identity_from_workdir, submit_report
-from .router import Assessor, chat_safe
+from .router import Assessor, TicketEndedError, chat_safe
 from .runtime import Runtime, open_runtime, save_brief, tick
 from .starter import check_choices, detect, next_steps, starter_config, write_starter
+from .store import TicketNotFoundError
 from .watchdog import DriftJudge
 
 _WORKER_STATES = [state.value for state in ReportState]
@@ -173,16 +174,24 @@ def run(
         return 1
     except sqlite3.OperationalError as error:
         code = error.sqlite_errorcode & 0xFF
-        if code == sqlite3.SQLITE_READONLY:
+        if code in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN):
             print(
-                f"{DB_FILENAME} can't be written ({error}): make it, its -wal and -shm files "
-                "and their folder writable by this user",
+                f"{DB_FILENAME} can't be opened or written ({error}): check that it, its -wal and -shm files "
+                "and their folder are writable by this user and not on a read-only mount",
                 file=sys.stderr,
             )
         elif code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            print(f"{DB_FILENAME} is held by another process ({error}): try again once it finishes", file=sys.stderr)
+            print(f"{DB_FILENAME} is busy or locked ({error}): try again in a moment", file=sys.stderr)
         else:
             raise
+        return 1
+    except PermissionError as error:
+        if error.filename is None:
+            raise
+        print(
+            f"can't open {error.filename} ({error.strerror}): check the permissions on it and its folder",
+            file=sys.stderr,
+        )
         return 1
 
 
@@ -241,8 +250,8 @@ def run_command(
     if args.superagent_command == "cancel":
         try:
             ticket = runtime.router.cancel(args.ticket, args.by)
-        except (KeyError, ValueError) as error:
-            print(f"{error.args[0]}; {cli_name(inside_hermes)} status lists the open tickets", file=sys.stderr)
+        except (TicketNotFoundError, TicketEndedError) as error:
+            print(f"{error}; {cli_name(inside_hermes)} status lists the open tickets", file=sys.stderr)
             return 1
         print(json.dumps({"ticket": ticket.id, "status": ticket.status.value}))
         return 0
