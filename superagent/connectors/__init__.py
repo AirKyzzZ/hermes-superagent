@@ -10,8 +10,8 @@ from ..ledger import SourceItem, Upstream
 
 DEFAULT_EVERY_SECONDS = 300.0
 DEFAULT_NOTIFY = ("waiting", "stuck", "limited", "gone")
-UNTRUSTABLE = frozenset({"github", "gitlab", "gmail", "gcal", "whatsapp", "agents"})
-INFO_ONLY = frozenset({"gcal", "codexbar", "anki"})
+UNTRUSTABLE = frozenset({"github", "gitlab", "gmail", "gcal", "ics", "whatsapp", "agents"})
+INFO_ONLY = frozenset({"gcal", "ics", "codexbar", "anki"})
 CONNECTOR_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _DURATION = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$")
 _UNITS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
@@ -77,7 +77,7 @@ class ConnectorType:
 
 
 def connector_types() -> dict[str, ConnectorType]:
-    from . import agents, anki, codexbar, command, gcal, github, gitlab, gmail, markdown, todoist, whatsapp
+    from . import agents, anki, codexbar, command, gcal, github, gitlab, gmail, ics, markdown, todoist, whatsapp
 
     return {
         "command": ConnectorType(command.KEYS, command.build),
@@ -85,6 +85,7 @@ def connector_types() -> dict[str, ConnectorType]:
         "gitlab": ConnectorType(gitlab.KEYS, gitlab.build),
         "gmail": ConnectorType(gmail.KEYS, gmail.build),
         "gcal": ConnectorType(gcal.KEYS, gcal.build),
+        "ics": ConnectorType(ics.KEYS, ics.build),
         "codexbar": ConnectorType(codexbar.KEYS, codexbar.build),
         "anki": ConnectorType(anki.KEYS, anki.build),
         "whatsapp": ConnectorType(whatsapp.KEYS, whatsapp.build),

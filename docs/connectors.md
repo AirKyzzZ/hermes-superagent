@@ -19,6 +19,7 @@ hermes superagent --home ~/superagent doctor
 | [WhatsApp](#whatsapp) | `whatsapp` | `wacli` linked and syncing | a chat with a listed contact whose last message isn't yours | tracked |
 | [Claude Code](#claude-code) | `agents` | the hook from `superagent agents --hook-script` | a session and its state: working, waiting, stuck, rate-limited, gone | tracked |
 | [Google Calendar](#google-calendar) | `gcal` | `gog` logged in with Calendar access | an event in the next few days | info |
+| [Calendar link](#calendar-link) | `ics` | `curl` and a calendar's ICS address | an event in the next few days | info |
 | [CodexBar](#codexbar) | `codexbar` | `codexbar` | a provider's quota | info |
 | [Anki](#anki) | `anki` | Anki open with the AnkiConnect add-on | today's due cards | info |
 | [Anything else](#anything-that-prints-json) | `command` | a command that prints JSON | whatever it lists | either |
@@ -126,6 +127,18 @@ One block per account. Lists today and the next two days from the calendars tick
 [connectors.calendar]
 type = "gcal"
 account = "you@example.com"
+every = "30m"
+```
+
+## Calendar link
+
+Any calendar with an ICS address, such as Google's secret address, an Outlook or Fastmail share link, or a team's on-call calendar. No login, just `curl`. Lists today and the next two days, in `timezone` or this machine's. A `webcal://` link works once you write it as `https://`. Repeating events aren't expanded yet: they're left out and `doctor` says how many, though a single moved occurrence still shows. The address is treated as a secret: it reaches `curl` on stdin and errors only name its host.
+
+```toml
+[connectors.team-calendar]
+type = "ics"
+url = "https://calendar.example.com/private-0123abcd/basic.ics"
+timezone = "Europe/Paris"
 every = "30m"
 ```
 
