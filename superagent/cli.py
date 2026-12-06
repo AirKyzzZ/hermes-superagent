@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import threading
 import time
@@ -25,9 +26,10 @@ from .ledger import Item, ItemState, Ledger, LedgerError
 from .panel import DEFAULT_PORT, allowed_hosts, panel_token, serve, snapshot
 from .parity import PastTask, PastTaskError, compare, load_past_tasks
 from .reporting import identity_from_workdir, submit_report
-from .router import Assessor, chat_safe
+from .router import Assessor, TicketEndedError, chat_safe
 from .runtime import Runtime, open_runtime, save_brief, tick
 from .starter import check_choices, detect, next_steps, starter_config, write_starter
+from .store import TicketNotFoundError
 from .watchdog import DriftJudge
 
 _WORKER_STATES = [state.value for state in ReportState]
@@ -125,6 +127,9 @@ def run_panel(args: argparse.Namespace, home: Path) -> int:
     if args.json:
         print(json.dumps(snapshot(home, config), indent=1))
         return 0
+    if not 0 <= args.port <= 65535:
+        print(f"--port takes a port from 1 to 65535, or 0 for any free one, not {args.port}", file=sys.stderr)
+        return 2
     try:
         allowed_hosts(args.port, args.allow_host)
     except ValueError as error:
@@ -166,6 +171,27 @@ def run(
         return 2
     except ConfigError as error:
         print(error, file=sys.stderr)
+        return 1
+    except sqlite3.OperationalError as error:
+        code = error.sqlite_errorcode & 0xFF
+        if code in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN):
+            print(
+                f"{DB_FILENAME} can't be opened or written ({error}): check that it, its -wal and -shm files "
+                "and their folder are writable by this user and not on a read-only mount",
+                file=sys.stderr,
+            )
+        elif code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            print(f"{DB_FILENAME} is busy or locked ({error}): try again in a moment", file=sys.stderr)
+        else:
+            raise
+        return 1
+    except PermissionError as error:
+        if error.filename is None:
+            raise
+        print(
+            f"can't open {error.filename} ({error.strerror}): check the permissions on it and its folder",
+            file=sys.stderr,
+        )
         return 1
 
 
@@ -222,7 +248,11 @@ def run_command(
         print(text)
         return 0
     if args.superagent_command == "cancel":
-        ticket = runtime.router.cancel(args.ticket, args.by)
+        try:
+            ticket = runtime.router.cancel(args.ticket, args.by)
+        except (TicketNotFoundError, TicketEndedError) as error:
+            print(f"{error}; {cli_name(inside_hermes)} status lists the open tickets", file=sys.stderr)
+            return 1
         print(json.dumps({"ticket": ticket.id, "status": ticket.status.value}))
         return 0
     if args.superagent_command == "brief":
