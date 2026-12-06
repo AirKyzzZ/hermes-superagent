@@ -20,7 +20,7 @@ from .agents import ATTENTION_STATES, cwd_name, redact
 from .config import DB_FILENAME, WORKDIRS_DIRNAME, Config, load_config
 from .connectors import CONNECTOR_NAME, ConnectorSpec
 from .connectors.agents import HOOK_SEEN, NOT_HOOKED
-from .doctor import tick_check
+from .doctor import TICK_QUIET_SECONDS, tick_check
 from .ledger import Item, ItemState, LedgerError, item_from_row, source_state_from_row
 from .panel_page import PAGE, SCRIPT
 from .polling import FAILURES_BEFORE_WARNING, source_health
@@ -84,7 +84,7 @@ def snapshot(home: Path, config: Config, now: float | None = None) -> dict[str, 
             item_from_row(row) for row in connection.execute("SELECT * FROM items WHERE state NOT IN (?, ?)", _CLOSED)
         ]
         sources = _sources(connection, config.connectors, items, moment)
-        hosts = _hosts(connection, config.connectors)
+        hosts = _hosts(connection, config.connectors, moment)
         workers = _workers(connection, config, moment)
         sessions = _sessions(config.connectors, items, hosts)
         _infer_projects(workers, sessions, items, config)
@@ -333,7 +333,7 @@ def _sessions(
     return sessions
 
 
-def _hosts(connection: sqlite3.Connection, specs: Sequence[ConnectorSpec]) -> list[dict[str, object]]:
+def _hosts(connection: sqlite3.Connection, specs: Sequence[ConnectorSpec], moment: float) -> list[dict[str, object]]:
     rows = {row["connector"]: row for row in connection.execute("SELECT * FROM sources").fetchall()}
     unhooked = NOT_HOOKED.partition("{where}")[0]
     hosts = []
@@ -341,10 +341,16 @@ def _hosts(connection: sqlite3.Connection, specs: Sequence[ConnectorSpec]) -> li
         if spec.type != "agents":
             continue
         state = source_state_from_row(spec.name, rows.get(spec.name))
-        if state.failures and not state.last_error.startswith(unhooked):
+        if state.last_attempt is None:
+            status, detail = "not polled", ""
+        elif moment - state.last_attempt > max(3 * spec.every_seconds, TICK_QUIET_SECONDS):
+            status, detail = "not polled recently", state.last_error
+        elif state.failures and state.last_error.startswith(unhooked):
+            status, detail = "not hooked", state.last_error
+        elif state.failures >= FAILURES_BEFORE_WARNING:
             status, detail = "unreachable", state.last_error
         elif state.failures:
-            status, detail = "not hooked", state.last_error
+            status, detail = "retrying", state.last_error
         elif state.last_ok is None:
             status, detail = "not polled", ""
         elif state.cursor != HOOK_SEEN:

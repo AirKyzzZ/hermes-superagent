@@ -346,7 +346,7 @@ const HOST_TONES = {ok: "ok", unreachable: "bad"};
 function hostLines(hosts, now) {
   return (hosts || []).map((h) => {
     const level = Object.hasOwn(HOST_TONES, h.status) ? HOST_TONES[h.status] : "you";
-    const seen = h.last_ok ? `seen ${ago(h.last_ok, now)} ago` : "never seen";
+    const seen = typeof h.last_ok === "number" ? `seen ${ago(h.last_ok, now)} ago` : "never seen";
     return `<div class="host"><span class="dot ${esc(level)}"></span>${esc(h.name)} ${esc(h.status)}
       · ${esc(seen)}${h.detail ? ` · ${esc(h.detail)}` : ""}</div>`;
   }).join("");
