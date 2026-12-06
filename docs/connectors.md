@@ -57,7 +57,7 @@ every = "5m"
 
 ## Taskwarrior
 
-A `command` block, no new code. The export is a list at the top level, so `items` stays out, and `status:waiting` keeps a task you've set to wait on the list. A task that leaves the list is looked up by its UUID, and `rc.json.array=off` makes that one-task export an object, so it only closes once Taskwarrior says it's completed or deleted. A task purged before that lookup stays open for you to close.
+A `command` block, no new code. The export is a list at the top level, so `items` stays out, and `status:waiting` keeps a task you've set to wait on the list. A task that leaves the list is looked up by its UUID, and `rc.json.array=off` makes that one-task export an object, so it only closes once Taskwarrior says it's completed or deleted. A task purged before that lookup stays open for you to close. `env` passes `TASKRC` and `TASKDATA` through when they're set, and changes nothing when they aren't.
 
 ```toml
 [connectors.taskwarrior]
@@ -67,6 +67,7 @@ argv = ["task", "status:pending", "or", "status:waiting", "export"]
 fields = { id = "uuid", title = "description", status = "status" }
 confirm_argv = ["task", "rc.json.array=off", "{id}", "export"]
 closed = ["completed", "deleted"]
+env = ["TASKRC", "TASKDATA"]
 ```
 
 ## Markdown

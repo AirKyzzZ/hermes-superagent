@@ -43,7 +43,8 @@ def test_every_pending_or_waiting_task_is_an_item_but_not_a_recurring_template(t
     poll = build_connector(guide_spec()).poll("")
     assert poll.complete and poll.problems == ()
     titles = sorted(item.title for item in poll.items)
-    assert len(titles) == 8 and titles.count("Take out the bins") == 1 and "Sort the receipts" in titles
+    assert len(titles) == 9 and titles.count("Take out the bins") == 1
+    assert {"Sort the receipts", "Renew the insurance"} <= set(titles)
     rent = next(item for item in poll.items if item.title == "Pay the rent")
     assert rent.external_id == "5306aabe-280e-4c8e-a744-e6a119e63f50"
 
@@ -61,3 +62,4 @@ def test_a_task_closes_only_once_taskwarrior_says_completed_or_deleted(tmp_path:
     assert states["Order keys"] == (ItemState.DONE, True)
     assert states["Call the bank"] == (ItemState.NEW, True)
     assert states["Book the dentist"] == (ItemState.NEW, False)
+    assert states["Renew the insurance"] == (ItemState.NEW, False)

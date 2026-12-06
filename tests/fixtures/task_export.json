@@ -7,5 +7,6 @@
 {"id":6,"description":"Water the plants","entry":"20261206T120130Z","modified":"20261206T120130Z","status":"pending","uuid":"698a57db-19bd-46d6-8178-bc4ba499832e","tags":["home"],"urgency":0.8},
 {"id":7,"description":"Sort the receipts","entry":"20261206T120316Z","modified":"20261206T120316Z","status":"pending","uuid":"c9cc2ef8-94b7-41bc-b9ae-961d19a72e5b","wait":"20300101T000000Z","urgency":-3},
 {"id":8,"description":"Take out the bins","due":"20261210T000000Z","entry":"20261206T120316Z","imask":0,"modified":"20261206T120316Z","parent":"e9bea929-8e0b-4234-b521-c28015546e4c","recur":"weekly","rtype":"periodic","status":"pending","uuid":"e42a9c80-d639-41d5-90d8-ce432cad38fa","urgency":7.20104},
+{"id":10,"description":"Renew the insurance","entry":"20261206T120316Z","modified":"20261206T120316Z","status":"waiting","uuid":"7b0d4f3e-2c1a-4e5b-9f6d-8a3c2e1b0f94","wait":"20300101T000000Z","urgency":-3},
 {"id":9,"description":"Take out the bins","due":"20261210T000000Z","entry":"20261206T120316Z","mask":"-","modified":"20261206T120316Z","recur":"weekly","rtype":"periodic","status":"recurring","uuid":"e9bea929-8e0b-4234-b521-c28015546e4c","urgency":7.20104}
 ]
