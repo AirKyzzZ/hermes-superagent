@@ -658,14 +658,3 @@ def test_the_header_says_whether_the_tick_is_alive(
     tick = snapshot(tmp_path, config, now=1150.0)["tick"]
     assert isinstance(tick, dict)
     assert tick["status"] == status and says in str(tick["text"])
-
-
-@pytest.mark.parametrize("port", ["-1", "70000"])
-def test_a_port_out_of_range_is_refused_without_a_traceback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], port: str
-) -> None:
-    calls: list[tuple[object, ...]] = []
-    monkeypatch.setattr("superagent.cli.serve", lambda *args: calls.append(args))
-    assert panel_cli(tmp_path, "--port", port) == 2
-    assert f"--port takes a port from 1 to 65535, or 0 for any free one, not {port}" in capsys.readouterr().err
-    assert calls == []

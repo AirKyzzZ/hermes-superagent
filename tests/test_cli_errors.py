@@ -9,6 +9,7 @@ from superagent.cli import main
 from superagent.router import NotAdmittedError
 from superagent.runtime import open_runtime
 
+from .test_panel import panel_cli
 from .test_runtime import home_with_config
 
 
@@ -56,11 +57,11 @@ def test_a_read_only_database_is_named_and_other_sqlite_errors_still_raise(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     home = home_with_config(tmp_path)
-    monkeypatch.setattr("superagent.cli.open_runtime", lambda home: readonly_error())
+    monkeypatch.setattr("superagent.cli.open_runtime", lambda *args, **kwargs: readonly_error())
     assert main(["--home", str(home), "status"]) == 1
     assert "superagent.db can't be opened or written (attempt to write a readonly database)" in capsys.readouterr().err
 
-    def missing_table(home: Path) -> None:
+    def missing_table(*args: object, **kwargs: object) -> None:
         sqlite3.connect(":memory:").execute("SELECT * FROM missing")
 
     monkeypatch.setattr("superagent.cli.open_runtime", missing_table)
@@ -82,16 +83,27 @@ def test_a_file_the_home_cannot_open_is_named_and_other_permission_errors_still_
 ) -> None:
     home = home_with_config(tmp_path)
 
-    def denied(home: Path) -> None:
+    def denied(home: Path, *args: object, **kwargs: object) -> None:
         raise PermissionError(13, "Permission denied", str(home / "superagent.toml"))
 
     monkeypatch.setattr("superagent.cli.open_runtime", denied)
     assert main(["--home", str(home), "status"]) == 1
     assert f"can't open {home / 'superagent.toml'} (Permission denied)" in capsys.readouterr().err
 
-    def not_admitted(home: Path) -> None:
+    def not_admitted(*args: object, **kwargs: object) -> None:
         raise NotAdmittedError("not admitted")
 
     monkeypatch.setattr("superagent.cli.open_runtime", not_admitted)
     with pytest.raises(NotAdmittedError):
         main(["--home", str(home), "status"])
+
+
+@pytest.mark.parametrize("port", ["-1", "70000"])
+def test_a_port_out_of_range_is_refused_without_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], port: str
+) -> None:
+    calls: list[tuple[object, ...]] = []
+    monkeypatch.setattr("superagent.cli.serve", lambda *args: calls.append(args))
+    assert panel_cli(tmp_path, "--port", port) == 2
+    assert f"--port takes a port from 1 to 65535, or 0 for any free one, not {port}" in capsys.readouterr().err
+    assert calls == []
