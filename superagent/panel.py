@@ -335,7 +335,7 @@ def _sessions(
 
 def _hosts(connection: sqlite3.Connection, specs: Sequence[ConnectorSpec], moment: float) -> list[dict[str, object]]:
     rows = {row["connector"]: row for row in connection.execute("SELECT * FROM sources").fetchall()}
-    unhooked = NOT_HOOKED.partition("{where}")[0]
+    unhooked = NOT_HOOKED.partition("{")[0]
     hosts = []
     for spec in specs:
         if spec.type != "agents":
@@ -354,7 +354,7 @@ def _hosts(connection: sqlite3.Connection, specs: Sequence[ConnectorSpec], momen
         elif state.last_ok is None:
             status, detail = "not polled", ""
         elif state.cursor != HOOK_SEEN:
-            status, detail = "not hooked", NOT_HOOKED.format(where="its sessions folder")
+            status, detail = "not hooked", NOT_HOOKED.format(where="its sessions folder", command="superagent")
         else:
             status, detail = "ok", ""
         hosts.append(
