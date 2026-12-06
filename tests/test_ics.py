@@ -256,6 +256,23 @@ def test_a_component_never_closed_is_reported(tmp_path: Path, fixture: Path) -> 
     assert "'VEVENT' is never closed" in "; ".join(connector(spec_for(tmp_path)).poll("").problems)
 
 
+def test_deep_nesting_fails_fast(tmp_path: Path, fixture: Path) -> None:
+    deep = "BEGIN:VCALENDAR\r\n" + "BEGIN:X\r\n" * 200_000 + "END:Y\r\n" * 200_000 + "END:VCALENDAR\r\n"
+    write(fixture, body=deep)
+    started = time.monotonic()
+    with pytest.raises(ConnectorError, match="nests components more than 16 deep"):
+        connector(spec_for(tmp_path)).poll("")
+    assert time.monotonic() - started < 10
+
+
+def test_many_bad_events_keep_a_capped_problem_list(tmp_path: Path, fixture: Path) -> None:
+    bad = [vevent(f"UID:b{index}", "DTSTART:never") for index in range(500)]
+    write(fixture, body=calendar(*bad, "END:VTODO\r\n" * 500))
+    problems = connector(spec_for(tmp_path)).poll("").problems
+    assert len(problems) == 21 and problems[-1] == "and 980 more problems"
+    assert "closes nothing" in problems[0]
+
+
 def test_one_unreadable_event_doesnt_hide_the_others(tmp_path: Path, fixture: Path) -> None:
     bad = [
         vevent("SUMMARY:no uid", "DTSTART:20261109T130000Z"),

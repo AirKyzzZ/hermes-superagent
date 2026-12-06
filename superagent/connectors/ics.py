@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as clock_time
 from urllib.parse import urlsplit
@@ -19,6 +19,8 @@ DEFAULT_DAYS = 3
 MAX_DAYS = 30
 MAX_BYTES = 32 * 1024 * 1024
 EXCERPT_CHARS = 500
+MAX_DEPTH = 16
+MAX_PROBLEMS = 20
 TITLE_CHARS = 300
 FIELD_CHARS = 200
 TOO_BIG = f"over {MAX_BYTES // (1024 * 1024)} MB"
@@ -49,6 +51,21 @@ _PROPERTIES = frozenset(
 )
 
 Property = tuple[Mapping[str, str], str]
+
+
+@dataclass
+class _Problems:
+    kept: list[str] = field(default_factory=list)
+    dropped: int = 0
+
+    def add(self, text: str) -> None:
+        if len(self.kept) < MAX_PROBLEMS:
+            self.kept.append(text)
+        else:
+            self.dropped += 1
+
+    def all(self) -> tuple[str, ...]:
+        return (*self.kept, *([f"and {self.dropped} more problems"] if self.dropped else []))
 
 
 @dataclass(frozen=True)
@@ -84,7 +101,7 @@ class IcsConnector:
             try:
                 item = _item(event, now, window_end, self.zone, unknown_zones)
             except ConnectorError as error:
-                problems.append(str(error))
+                problems.add(str(error))
                 continue
             if item is not None:
                 items[item.external_id] = item
@@ -96,7 +113,7 @@ class IcsConnector:
         if unknown_zones:
             used = self.zone.key if self.zone else "this machine's timezone"
             notes.append(f"unknown timezones read as {used}: {', '.join(sorted(unknown_zones)[:3])}")
-        return Poll(tuple(items.values()), complete=False, problems=tuple(problems), notes=tuple(notes))
+        return Poll(tuple(items.values()), complete=False, problems=problems.all(), notes=tuple(notes))
 
     def confirm(self, external_id: str) -> Upstream:
         return Upstream.UNKNOWN
@@ -146,27 +163,30 @@ def _lines(text: str) -> list[str]:
     return re.split(r"\r?\n", re.sub(r"\r?\n[ \t]", "", text))
 
 
-def _events(text: str) -> tuple[list[dict[str, Property]], list[str]]:
+def _events(text: str) -> tuple[list[dict[str, Property]], _Problems]:
     events: list[dict[str, Property]] = []
-    problems: list[str] = []
+    problems = _Problems()
     stack: list[str] = []
     for line in _lines(text):
         name, params, value = _property(line)
         if name == "BEGIN":
+            if len(stack) >= MAX_DEPTH:
+                raise ConnectorError(f"the calendar nests components more than {MAX_DEPTH} deep")
             stack.append(value.strip().upper())
             if stack == ["VCALENDAR", "VEVENT"]:
                 events.append({})
         elif name == "END":
             closing = value.strip().upper()
             if closing not in stack:
-                problems.append(f"END:{closing[:20]!r} closes nothing that's open")
+                problems.add(f"END:{closing[:20]!r} closes nothing that's open")
                 continue
             if stack[-1] != closing:
-                problems.append(f"END:{closing[:20]!r} also closes {stack[-1][:20]!r}")
+                problems.add(f"END:{closing[:20]!r} also closes {stack[-1][:20]!r}")
             del stack[len(stack) - 1 - stack[::-1].index(closing) :]
         elif stack == ["VCALENDAR", "VEVENT"] and name in _PROPERTIES:
             events[-1].setdefault(name, (params, value))
-    problems += [f"BEGIN:{name[:20]!r} is never closed" for name in stack]
+    for name in stack:
+        problems.add(f"BEGIN:{name[:20]!r} is never closed")
     return events, problems
 
 
