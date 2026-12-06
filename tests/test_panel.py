@@ -7,6 +7,7 @@ import os
 import sqlite3
 import stat
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -17,6 +18,7 @@ import pytest
 
 from superagent.cli import run, setup_parser
 from superagent.config import DB_FILENAME, Config, load_config
+from superagent.doctor import TICK_QUIET_SECONDS
 from superagent.domain import Mandate, RepairAction, ReportState, Strength, TicketStatus, Trigger
 from superagent.ledger import ItemState, Ledger, SourceItem
 from superagent.panel import (
@@ -31,6 +33,7 @@ from superagent.panel import (
     snapshot,
     ticket_detail,
 )
+from superagent.polling import FAILURES_BEFORE_WARNING
 from superagent.router import Router, project_name
 from superagent.runtime import TICK_LOCK_FILENAME
 from superagent.store import Store
@@ -658,3 +661,69 @@ def test_the_header_says_whether_the_tick_is_alive(
     tick = snapshot(tmp_path, config, now=1150.0)["tick"]
     assert isinstance(tick, dict)
     assert tick["status"] == status and says in str(tick["text"])
+
+
+def host_status(tmp_path: Path, config: Config, now: float | None = None) -> dict[str, object]:
+    hosts = snapshot(tmp_path, config, now)["hosts"]
+    assert isinstance(hosts, list) and [host["name"] for host in hosts] == ["vps"]
+    return dict(hosts[0])
+
+
+def test_each_agents_host_says_whether_it_answers_and_has_its_hook(tmp_path: Path) -> None:
+    _, _, ledger, config = build(tmp_path)
+    assert host_status(tmp_path, config)["status"] == "not polled"
+    ledger.begin_poll("vps")
+    ledger.poll_succeeded("vps", count=0, new_items=0, cursor="", applied=False, held=False)
+    unhooked = host_status(tmp_path, config)
+    assert unhooked["status"] == "not hooked" and "--hook-script" in str(unhooked["detail"])
+    ledger.poll_succeeded("vps", count=0, new_items=0, cursor="hook seen", applied=False, held=False)
+    healthy = host_status(tmp_path, config)
+    assert healthy["status"] == "ok" and healthy["detail"] == "" and isinstance(healthy["last_ok"], float)
+    ledger.poll_failed("vps", "no Claude Code hook has written to /home/you/.superagent/sessions on this host")
+    assert host_status(tmp_path, config)["status"] == "not hooked"
+
+
+def test_sessions_from_a_host_that_stopped_answering_are_marked_stale(tmp_path: Path) -> None:
+    _, _, ledger, config = build(tmp_path)
+    ledger.record("vps", SourceItem("s1", "api", excerpt="Ship it?", meta={"state": "waiting", "cwd": "/code/api"}))
+    ledger.begin_poll("vps")
+    ledger.poll_succeeded("vps", count=1, new_items=1, cursor="hook seen", applied=True, held=False)
+    sessions = snapshot(tmp_path, config)["sessions"]
+    assert isinstance(sessions, list) and sessions[0]["stale"] is False
+    for failures in range(1, FAILURES_BEFORE_WARNING + 1):
+        ledger.poll_failed("vps", "ssh exited 255, its code for a failed connection or login")
+        shot = snapshot(tmp_path, config)
+        hosts, sessions, attention = shot["hosts"], shot["sessions"], shot["attention"]
+        assert isinstance(hosts, list) and isinstance(sessions, list) and isinstance(attention, list)
+        cards = [card["detail"] for card in attention if card["kind"] == "session"]
+        assert hosts[0]["failures"] == failures and str(hosts[0]["detail"]).startswith("ssh exited 255")
+        if failures < FAILURES_BEFORE_WARNING:
+            assert hosts[0]["status"] == "retrying" and sessions[0]["stale"] is False
+            assert cards == ["vps · waiting"]
+        else:
+            assert hosts[0]["status"] == "unreachable" and sessions[0]["stale"] is True
+            assert cards == ["vps · waiting · host unreachable"]
+
+
+def test_a_host_the_tick_stopped_polling_is_not_judged_on_its_last_poll(tmp_path: Path) -> None:
+    _, _, ledger, config = build(tmp_path)
+    ledger.record("vps", SourceItem("s1", "api", meta={"state": "working", "cwd": "/code/api"}))
+    ledger.begin_poll("vps")
+    for _ in range(FAILURES_BEFORE_WARNING):
+        ledger.poll_failed("vps", "ssh exited 255")
+    later = time.time() + TICK_QUIET_SECONDS + 60
+    shot = snapshot(tmp_path, config, later)
+    hosts, sessions = shot["hosts"], shot["sessions"]
+    assert isinstance(hosts, list) and isinstance(sessions, list)
+    assert hosts[0]["status"] == "not polled recently" and sessions[0]["stale"] is False
+    ledger.poll_succeeded("vps", count=1, new_items=0, cursor="hook seen", applied=True, held=False)
+    assert host_status(tmp_path, config, later)["status"] == "not polled recently"
+    assert host_status(tmp_path, config)["status"] == "ok"
+
+
+def test_a_host_error_reaches_the_panel_redacted_and_flattened(tmp_path: Path) -> None:
+    _, _, ledger, config = build(tmp_path)
+    ledger.begin_poll("vps")
+    ledger.poll_failed("vps", "ssh said\n<b>Bearer abcdefghijklmnopqrstuvwxyz</b> " + "x" * 400)
+    detail = str(host_status(tmp_path, config)["detail"])
+    assert "abcdefghijklmnop" not in detail and "\n" not in detail and len(detail) <= 280

@@ -53,6 +53,7 @@ h2 .count { font-family: var(--mono); color: var(--fg); letter-spacing: 0; }
 .card.you { border-left: 3px solid var(--you); }
 .card.bad { border-left: 3px solid var(--bad); }
 .row { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.row.stale { opacity: .55; }
 .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title { font-weight: 600; }
 .sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -78,7 +79,7 @@ a { color: var(--accent); }
 .bar { height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--run); }
 .bar i.warn { background: var(--you); }
-.host { font-size: 11px; color: var(--muted); font-family: var(--mono); margin: 6px 0 2px; }
+.host { font-size: 11px; color: var(--muted); font-family: var(--mono); margin: 6px 0 2px; overflow-wrap: anywhere; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 td { padding: 5px 4px; border-top: 1px solid var(--line); white-space: nowrap; }
 td.grow { white-space: normal; width: 100%; }
@@ -334,9 +335,21 @@ function workerCard(w, now) {
 }
 
 function sessionRows(sessions, now) {
-  return sessions.map((x) => `<div class="row"><span class="chip ${esc(tone(x.state))}">${esc(x.state)}</span>
+  return sessions.map((x) => `<div class="row${x.stale ? " stale" : ""}">
+    <span class="chip ${esc(tone(x.state))}">${esc(x.state)}</span>
     <span class="grow">${esc(x.project)} <span class="sub mono">${esc(x.branch)}</span></span>
-    <span class="age">${esc(x.host)} · ${esc(ago(x.since, now))}</span></div>`).join("");
+    <span class="age">${esc(x.host)} · ${x.stale ? "stale · " : ""}${esc(ago(x.since, now))}</span></div>`).join("");
+}
+
+const HOST_TONES = {ok: "ok", unreachable: "bad"};
+
+function hostLines(hosts, now) {
+  return (hosts || []).map((h) => {
+    const level = Object.hasOwn(HOST_TONES, h.status) ? HOST_TONES[h.status] : "you";
+    const seen = typeof h.last_ok === "number" ? `seen ${ago(h.last_ok, now)} ago` : "never seen";
+    return `<div class="host"><span class="dot ${esc(level)}"></span>${esc(h.name)} ${esc(h.status)}
+      · ${esc(seen)}${h.detail ? ` · ${esc(h.detail)}` : ""}</div>`;
+  }).join("");
 }
 
 function sourcesBlock(sources, now) {
@@ -387,9 +400,9 @@ function overview(s) {
     + `<div class="cols"><div class="col">`
     + section("Workers", s.workers.length, s.workers.length
       ? `<div class="list">${s.workers.map((w) => workerCard(w, now)).join("")}</div>` : empty("No open task."))
-    + section("Claude Code sessions", s.sessions.length, s.sessions.length
+    + section("Claude Code sessions", s.sessions.length, hostLines(s.hosts, now) + (s.sessions.length
       ? `<div class="card">${sessionRows(s.sessions, now)}</div>`
-      : empty("No agents connector, or no session in the last 7 days."))
+      : empty("No agents connector, or no session in the last 7 days.")))
     + `</div><div class="col">`
     + section("Ledger", null, `<div class="stats">${stats.map(([label, n]) =>
       `<div class="stat"><b>${esc(n)}</b><span>${esc(label)}</span></div>`).join("")}</div>`)
