@@ -4,6 +4,7 @@ import json
 import shutil
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime
@@ -119,14 +120,30 @@ def test_utc_and_tzid_times_are_shown_in_the_configured_timezone(tmp_path: Path,
 
 def test_a_floating_time_is_read_in_the_configured_timezone(tmp_path: Path, fixture: Path) -> None:
     write(fixture)
-    items = {item.external_id: item for item in connector(spec_for(tmp_path, timezone="UTC")).poll("").items}
-    assert items["lunch-1@example.com"].due == "2026-11-10T12:00:00+00:00"
+    items = {item.external_id: item for item in connector(spec_for(tmp_path, timezone="Asia/Tokyo")).poll("").items}
+    assert items["lunch-1@example.com"].due == "2026-11-10T12:00:00+09:00"
 
 
-def test_without_a_timezone_times_are_this_machines_local_time(tmp_path: Path, fixture: Path) -> None:
-    write(fixture, body=calendar(vevent("UID:u1", "DTSTART:20261109T130000Z", "SUMMARY:Call")))
-    [item] = connector(spec_for(tmp_path, timezone="")).poll("").items
-    assert datetime.fromisoformat(item.due) == datetime(2026, 11, 9, 14, 0, tzinfo=PARIS)
+@pytest.fixture
+def new_york(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    if not hasattr(time, "tzset"):
+        pytest.skip("needs time.tzset")
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_without_a_timezone_times_are_this_machines_local_time(tmp_path: Path, fixture: Path, new_york: None) -> None:
+    utc_call = vevent("UID:u1", "DTSTART:20261109T130000Z", "SUMMARY:Call")
+    floating = vevent("UID:u2", "DTSTART:20261109T150000", "SUMMARY:Floating")
+    all_day = vevent("UID:u3", "DTSTART;VALUE=DATE:20261110", "SUMMARY:Holiday")
+    write(fixture, body=calendar(utc_call, floating, all_day))
+    items = {item.external_id: item for item in connector(spec_for(tmp_path, timezone="")).poll("").items}
+    assert items["u1"].due == "2026-11-09T08:00:00-05:00"
+    assert items["u2"].due == "2026-11-09T15:00:00-05:00"
+    assert items["u3"].due == "2026-11-10" and items["u3"].meta["days_away"] == "1"
 
 
 def test_cancelled_past_and_far_events_are_left_out(tmp_path: Path, fixture: Path) -> None:
@@ -140,8 +157,20 @@ def test_repeating_events_are_left_out_with_a_note(tmp_path: Path, fixture: Path
     write(fixture)
     poll = connector(spec_for(tmp_path)).poll("")
     assert "weekly-1@example.com" not in {item.external_id for item in poll.items}
-    assert poll.notes == ("1 repeating event left out, RRULE isn't expanded",)
+    assert poll.notes == ("1 repeating event left out, RRULE isn't expanded yet",)
     assert poll.problems == ()
+
+
+def test_only_repeating_events_that_could_fall_in_the_window_are_counted(tmp_path: Path, fixture: Path) -> None:
+    ended = vevent("UID:r1", "DTSTART:20250106T090000Z", "RRULE:FREQ=WEEKLY;UNTIL=20250630T090000Z")
+    ended_by_date = vevent("UID:r2", "DTSTART;VALUE=DATE:20250106", "RRULE:FREQ=DAILY;UNTIL=20261108")
+    not_yet = vevent("UID:r3", "DTSTART:20261201T090000Z", "RRULE:FREQ=DAILY")
+    open_ended = vevent("UID:r4", "DTSTART:20250106T090000Z", "RRULE:FREQ=WEEKLY")
+    until_today = vevent("UID:r5", "DTSTART;VALUE=DATE:20250106", "RRULE:FREQ=DAILY;UNTIL=20261109")
+    with_dates = vevent("UID:r6", "DTSTART:20250106T090000Z", "RDATE:20261110T090000Z")
+    write(fixture, body=calendar(ended, ended_by_date, not_yet, open_ended, until_today, with_dates))
+    poll = connector(spec_for(tmp_path)).poll("")
+    assert poll.items == () and poll.notes == ("3 repeating events left out, RRULE isn't expanded yet",)
 
 
 def test_crlf_line_endings_and_folds_read_the_same(tmp_path: Path, fixture: Path) -> None:
@@ -166,11 +195,65 @@ def test_an_event_without_a_title_still_shows(tmp_path: Path, fixture: Path) -> 
     assert item.title == "Tue 10 Nov (no title)"
 
 
-def test_an_unknown_tzid_is_read_as_local_time_with_a_note(tmp_path: Path, fixture: Path) -> None:
+def test_an_unknown_tzid_is_read_in_the_configured_timezone_with_a_note(tmp_path: Path, fixture: Path) -> None:
     write(fixture, body=calendar(vevent("UID:u1", "DTSTART;TZID=W. Europe Standard Time:20261109T150000")))
     poll = connector(spec_for(tmp_path)).poll("")
     assert poll.items[0].due == "2026-11-09T15:00:00+01:00"
-    assert poll.notes == ("unknown timezones read as local time: W. Europe Standard Time",)
+    assert poll.notes == ("unknown timezones read as Europe/Paris: W. Europe Standard Time",)
+
+
+def test_a_quoted_tzid_and_durations_in_weeks_are_read(tmp_path: Path, fixture: Path) -> None:
+    quoted = vevent("UID:u1", 'DTSTART;TZID="America/New_York":20261109T190000', "DURATION:+P1W")
+    write(fixture, body=calendar(quoted, vevent("UID:u2", "DTSTART:20261109T130000Z", "DURATION:-PT1H")))
+    poll = connector(spec_for(tmp_path)).poll("")
+    [item] = poll.items
+    assert (item.due, item.meta["end"]) == ("2026-11-10T01:00:00+01:00", "2026-11-17T01:00:00+01:00")
+    assert len(poll.problems) == 1 and "DURATION" in poll.problems[0]
+
+
+def test_an_all_day_start_ignores_a_timed_end(tmp_path: Path, fixture: Path) -> None:
+    write(fixture, body=calendar(vevent("UID:u1", "DTSTART;VALUE=DATE:20261110", "DTEND:20261112T100000Z")))
+    [item] = connector(spec_for(tmp_path)).poll("").items
+    assert (item.title, item.meta["end"]) == ("Tue 10 Nov (no title)", "2026-11-11")
+
+
+def test_calendar_text_is_cleaned_and_capped(tmp_path: Path, fixture: Path) -> None:
+    long = "x" * 5000
+    event = vevent(
+        f"UID:u1\x00{long}",
+        "DTSTART:20261109T130000Z",
+        f"SUMMARY:Call\x07 \u202eevil {long}",
+        f"LOCATION:Room\x1b[31m {long}",
+        f"ORGANIZER:mailto:a@example.com{long}",
+        f"URL:https://example.com/{long}",
+        f"DESCRIPTION:line one\\nline\ttwo\x00{long}",
+    )
+    write(fixture, body=calendar(event))
+    [item] = connector(spec_for(tmp_path)).poll("").items
+    assert len(item.external_id) == 200 and "\x00" not in item.external_id
+    assert item.title.startswith("Mon 09 Nov 14:00 Call evil xxx") and len(item.title) < 330
+    assert item.meta["location"].startswith("Room[31m x") and len(item.meta["location"]) <= 200
+    assert len(item.meta["organizer"]) <= 200 and len(item.url) <= 500
+    assert item.excerpt.startswith("line one\nline\ttwo") and len(item.excerpt) == 500
+    assert "\x00" not in item.excerpt
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        (calendar(vevent("UID:u1", "DTSTART:20261109T130000Z", "END:VALARM")), "closes nothing"),
+        ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u1\r\nDTSTART:20261109T130000Z\r\nEND:VCALENDAR\r\n", "also closes"),
+        ("BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nEND:VCALENDAR\r\nEND:VTODO\r\n", "closes nothing"),
+    ],
+)
+def test_a_mismatched_end_is_reported(tmp_path: Path, fixture: Path, body: str, problem: str) -> None:
+    write(fixture, body=body)
+    assert problem in "; ".join(connector(spec_for(tmp_path)).poll("").problems)
+
+
+def test_a_component_never_closed_is_reported(tmp_path: Path, fixture: Path) -> None:
+    write(fixture, body="BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nEND:VCALENDAR\r\nBEGIN:VEVENT\r\n")
+    assert "'VEVENT' is never closed" in "; ".join(connector(spec_for(tmp_path)).poll("").problems)
 
 
 def test_one_unreadable_event_doesnt_hide_the_others(tmp_path: Path, fixture: Path) -> None:
@@ -238,6 +321,21 @@ def test_the_secret_url_never_reaches_the_ledger(tmp_path: Path, fixture: Path) 
     assert "pa55" not in state.last_error
 
 
+def test_an_https_feed_is_never_fetched_or_redirected_over_http(tmp_path: Path, fixture: Path) -> None:
+    write(fixture, proto="=https")
+    assert connector(spec_for(tmp_path)).poll("").items
+    plain = "http://calendar.example.com/feed.ics"
+    write(fixture, url=plain, proto="=http,https")
+    assert connector(spec_for(tmp_path, url=plain)).poll("").items
+
+
+def test_an_oversized_body_is_refused(tmp_path: Path, fixture: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write(fixture)
+    monkeypatch.setattr(ics, "MAX_BYTES", 100)
+    with pytest.raises(ConnectorError, match="over 32 MB"):
+        connector(spec_for(tmp_path)).poll("")
+
+
 def test_a_missing_curl_is_named(tmp_path: Path, fixture: Path) -> None:
     write(fixture)
     with pytest.raises(ConnectorError, match="could not run"):
@@ -250,6 +348,7 @@ def test_an_event_leaving_the_window_closes_nothing(tmp_path: Path, fixture: Pat
     ledger, source = Ledger(tmp_path / "s.db"), connector(spec)
     assert source.confirm("dentist-1@example.com") is Upstream.UNKNOWN
     poll_sources(ledger, [spec], {spec.name: source}, 300)
+    assert len(ledger.items()) == 7
     write(fixture, body=calendar())
     poll_sources(ledger, [spec], {spec.name: connector(spec, TUESDAY)}, 300)
     assert all(item.missing_since is None for item in ledger.items())
@@ -272,6 +371,9 @@ def test_ics_is_informational_and_can_never_be_trusted() -> None:
         ({"url": 'https://calendar.example.com/"x'}, "url must be"),
         ({"url": "https://calendar.example.com/a b"}, "url must be"),
         ({"url": "https:///nohost"}, "url must be"),
+        ({"url": "https://calendar.example.com/a\\b"}, "url must be"),
+        ({"url": "https://calendar.example.com/a\nb"}, "url must be"),
+        ({"url": "https://calendar.example.com/a\x00b"}, "url must be"),
         ({"url": f"webcal://calendar.example.com/{SECRET}.ics"}, "webcal"),
         ({"days": 0}, "days"),
         ({"days": 31}, "days"),

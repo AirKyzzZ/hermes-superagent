@@ -9,6 +9,7 @@ from datetime import time as clock_time
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from ..framing import sanitize
 from ..ledger import SourceItem, Upstream
 from . import ConnectorConfigError, ConnectorError, ConnectorSpec, Poll
 from .process import run_text
@@ -18,10 +19,14 @@ DEFAULT_DAYS = 3
 MAX_DAYS = 30
 MAX_BYTES = 32 * 1024 * 1024
 EXCERPT_CHARS = 500
-_SAFE_URL = re.compile(r"https?://[^\s\"\\]+", re.IGNORECASE)
+TITLE_CHARS = 300
+FIELD_CHARS = 200
+TOO_BIG = f"over {MAX_BYTES // (1024 * 1024)} MB"
+_SAFE_URL = re.compile(r"https?://[!#-\[\]-~]+", re.IGNORECASE)
 _DATE = re.compile(r"\d{8}")
 _DATE_TIME = re.compile(r"\d{8}T\d{6}Z?")
 _DURATION = re.compile(r"\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
+_UNTIL = re.compile(r"UNTIL=([0-9TZ]+)", re.IGNORECASE)
 _PARAM = re.compile(r';([^=;]+)=("[^"]*"|[^;]*)')
 _CURL_EXIT = re.compile(r"exited (\d+):(.*)", re.S)
 _HTTP_STATUS = re.compile(r"returned error: (\d{3})")
@@ -36,7 +41,7 @@ _CURL_CAUSES = {
     "52": "the server sent nothing",
     "56": "the connection dropped",
     "60": "its TLS certificate isn't trusted",
-    "63": f"the calendar is over {MAX_BYTES // (1024 * 1024)} MB",
+    "63": f"the calendar is {TOO_BIG}",
 }
 _PROPERTIES = frozenset(
     {"UID", "SUMMARY", "DESCRIPTION", "LOCATION", "URL", "STATUS", "ORGANIZER"}
@@ -58,6 +63,8 @@ class IcsConnector:
 
     def poll(self, cursor: str) -> Poll:
         text = self._fetch(time.monotonic() + self.timeout)
+        if len(text) > MAX_BYTES:
+            raise ConnectorError(f"the calendar from {_shown(self.url)} is {TOO_BIG}")
         if "BEGIN:VCALENDAR" not in text:
             raise ConnectorError(f"{_shown(self.url)} didn't return a calendar")
         if "END:VCALENDAR" not in text:
@@ -65,14 +72,14 @@ class IcsConnector:
         now = datetime.fromtimestamp(self.clock(), UTC).astimezone(self.zone)
         window_end = _midnight(now.date() + timedelta(days=self.days), self.zone)
         items: dict[str, SourceItem] = {}
-        problems: list[str] = []
+        events, problems = _events(text)
         repeating = 0
         unknown_zones: set[str] = set()
-        for event in _events(text):
+        for event in events:
             if _text(event, "STATUS").upper() == "CANCELLED":
                 continue
             if ("RRULE" in event or "RDATE" in event) and "RECURRENCE-ID" not in event:
-                repeating += 1
+                repeating += _may_repeat_in_window(event, now, window_end, self.zone)
                 continue
             try:
                 item = _item(event, now, window_end, self.zone, unknown_zones)
@@ -83,9 +90,12 @@ class IcsConnector:
                 items[item.external_id] = item
         notes = []
         if repeating:
-            notes.append(f"{repeating} repeating event{'' if repeating == 1 else 's'} left out, RRULE isn't expanded")
+            notes.append(
+                f"{repeating} repeating event{'' if repeating == 1 else 's'} left out, RRULE isn't expanded yet"
+            )
         if unknown_zones:
-            notes.append(f"unknown timezones read as local time: {', '.join(sorted(unknown_zones)[:3])}")
+            used = self.zone.key if self.zone else "this machine's timezone"
+            notes.append(f"unknown timezones read as {used}: {', '.join(sorted(unknown_zones)[:3])}")
         return Poll(tuple(items.values()), complete=False, problems=tuple(problems), notes=tuple(notes))
 
     def confirm(self, external_id: str) -> Upstream:
@@ -100,7 +110,7 @@ class IcsConnector:
             "--fail",
             "--location",
             "--proto",
-            "=http,https",
+            "=https" if self.url.lower().startswith("https://") else "=http,https",
             "--max-redirs",
             "5",
             "--max-filesize",
@@ -136,21 +146,28 @@ def _lines(text: str) -> list[str]:
     return re.split(r"\r?\n", re.sub(r"\r?\n[ \t]", "", text))
 
 
-def _events(text: str) -> list[dict[str, Property]]:
+def _events(text: str) -> tuple[list[dict[str, Property]], list[str]]:
     events: list[dict[str, Property]] = []
+    problems: list[str] = []
     stack: list[str] = []
     for line in _lines(text):
         name, params, value = _property(line)
         if name == "BEGIN":
-            stack.append(value.upper())
+            stack.append(value.strip().upper())
             if stack == ["VCALENDAR", "VEVENT"]:
                 events.append({})
         elif name == "END":
-            if stack:
-                stack.pop()
+            closing = value.strip().upper()
+            if closing not in stack:
+                problems.append(f"END:{closing[:20]!r} closes nothing that's open")
+                continue
+            if stack[-1] != closing:
+                problems.append(f"END:{closing[:20]!r} also closes {stack[-1][:20]!r}")
+            del stack[len(stack) - 1 - stack[::-1].index(closing) :]
         elif stack == ["VCALENDAR", "VEVENT"] and name in _PROPERTIES:
             events[-1].setdefault(name, (params, value))
-    return events
+    problems += [f"BEGIN:{name[:20]!r} is never closed" for name in stack]
+    return events, problems
 
 
 def _property(line: str) -> tuple[str, dict[str, str], str]:
@@ -173,6 +190,26 @@ def _unescape(value: str) -> str:
     return re.sub(r"\\([\\;,nN])", lambda match: "\n" if match.group(1) in "nN" else match.group(1), value)
 
 
+def _flat(value: str, limit: int) -> str:
+    return " ".join(sanitize(_unescape(value), limit=limit).split())
+
+
+def _may_repeat_in_window(
+    event: Mapping[str, Property], now: datetime, window_end: datetime, zone: ZoneInfo | None
+) -> bool:
+    try:
+        start, _ = _moment(event["DTSTART"], zone, set(), "")
+        if start >= window_end:
+            return False
+        until = _UNTIL.search(_text(event, "RRULE"))
+        if until is None or "RDATE" in event:
+            return True
+        last, all_day = _moment(({}, until.group(1)), zone, set(), "")
+    except (KeyError, ConnectorError):
+        return True
+    return last + timedelta(days=1 if all_day else 0) >= now
+
+
 def _item(
     event: Mapping[str, Property],
     now: datetime,
@@ -180,17 +217,16 @@ def _item(
     zone: ZoneInfo | None,
     unknown_zones: set[str],
 ) -> SourceItem | None:
-    uid = _text(event, "UID").strip()
+    uid = sanitize(_text(event, "UID"), limit=FIELD_CHARS).strip()
     if not uid:
         raise ConnectorError("an event without a UID")
     if "DTSTART" not in event:
         raise ConnectorError(f"event {uid[:40]} has no DTSTART")
     start, all_day = _moment(event["DTSTART"], zone, unknown_zones, uid)
-    if "DTEND" in event:
-        end, _ = _moment(event["DTEND"], zone, unknown_zones, uid)
-    elif "DURATION" in event:
+    end, end_all_day = _moment(event["DTEND"], zone, unknown_zones, uid) if "DTEND" in event else (start, all_day)
+    if "DTEND" not in event and "DURATION" in event:
         end = start + _duration(event["DURATION"][1], uid)
-    else:
+    elif "DTEND" not in event or end_all_day != all_day:
         end = start + timedelta(days=1) if all_day else start
     if start >= window_end or max(start, end) < now:
         return None
@@ -200,25 +236,25 @@ def _item(
         when = start.strftime("%a %d %b" if all_day else "%a %d %b %H:%M")
     else:
         when = f"ongoing until {last_day:%a %d %b}"
-    summary = " ".join(_unescape(_text(event, "SUMMARY")).split()) or "(no title)"
-    link = _text(event, "URL").strip()
-    organizer = _text(event, "ORGANIZER")
+    summary = _flat(_text(event, "SUMMARY"), TITLE_CHARS) or "(no title)"
+    link = _flat(_text(event, "URL"), EXCERPT_CHARS)
+    organizer = _flat(_text(event, "ORGANIZER"), FIELD_CHARS)
     status = _text(event, "STATUS").upper()
     meta = {
         "days_away": str(days_away),
         "all_day": "true" if all_day else "",
         "end": end.date().isoformat() if all_day else end.isoformat(),
-        "location": " ".join(_unescape(_text(event, "LOCATION")).split()),
+        "location": _flat(_text(event, "LOCATION"), FIELD_CHARS),
         "organizer": organizer[7:] if organizer.lower().startswith("mailto:") else "",
         "status": "tentative" if status == "TENTATIVE" else "",
     }
-    recurrence = _text(event, "RECURRENCE-ID").strip()
+    recurrence = _flat(_text(event, "RECURRENCE-ID"), 40)
     return SourceItem(
         external_id=f"{uid}/{recurrence}" if recurrence else uid,
         title=f"{when} {summary}",
         url=link if link.lower().startswith(("https://", "http://")) else "",
         due=start.date().isoformat() if all_day else start.isoformat(),
-        excerpt=_unescape(_text(event, "DESCRIPTION"))[:EXCERPT_CHARS],
+        excerpt=sanitize(_unescape(_text(event, "DESCRIPTION")), limit=EXCERPT_CHARS),
         meta={key: value for key, value in meta.items() if value},
     )
 
@@ -252,7 +288,7 @@ def _zone(name: str, unknown_zones: set[str]) -> ZoneInfo | None:
     try:
         return ZoneInfo(name)
     except (ValueError, OSError, KeyError):
-        unknown_zones.add(name[:40])
+        unknown_zones.add(sanitize(name, limit=40))
         return None
 
 

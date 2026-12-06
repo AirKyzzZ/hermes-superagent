@@ -11,6 +11,9 @@ if args[0] != "-q" or "--fail" not in args or args[-2:] != ["--config", "-"]:
 if any(fixture["url"] in arg for arg in args) or config != f'url = "{fixture["url"]}"\n':
     sys.stderr.write("expected the url only on stdin\n")
     sys.exit(2)
+if args[args.index("--proto") + 1] != fixture.get("proto", "=https"):
+    sys.stderr.write("wrong protocols allowed\n")
+    sys.exit(2)
 if "exit" in fixture:
     sys.stderr.write(fixture.get("stderr", "") + "\n")
     sys.exit(fixture["exit"])
