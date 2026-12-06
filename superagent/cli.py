@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import threading
 import time
@@ -125,6 +126,9 @@ def run_panel(args: argparse.Namespace, home: Path) -> int:
     if args.json:
         print(json.dumps(snapshot(home, config), indent=1))
         return 0
+    if not 0 <= args.port <= 65535:
+        print(f"--port takes a port from 1 to 65535, or 0 for any free one, not {args.port}", file=sys.stderr)
+        return 2
     try:
         allowed_hosts(args.port, args.allow_host)
     except ValueError as error:
@@ -166,6 +170,19 @@ def run(
         return 2
     except ConfigError as error:
         print(error, file=sys.stderr)
+        return 1
+    except sqlite3.OperationalError as error:
+        code = error.sqlite_errorcode & 0xFF
+        if code == sqlite3.SQLITE_READONLY:
+            print(
+                f"{DB_FILENAME} can't be written ({error}): make it, its -wal and -shm files "
+                "and their folder writable by this user",
+                file=sys.stderr,
+            )
+        elif code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            print(f"{DB_FILENAME} is held by another process ({error}): try again once it finishes", file=sys.stderr)
+        else:
+            raise
         return 1
 
 
@@ -222,7 +239,11 @@ def run_command(
         print(text)
         return 0
     if args.superagent_command == "cancel":
-        ticket = runtime.router.cancel(args.ticket, args.by)
+        try:
+            ticket = runtime.router.cancel(args.ticket, args.by)
+        except (KeyError, ValueError) as error:
+            print(f"{error.args[0]}; {cli_name(inside_hermes)} status lists the open tickets", file=sys.stderr)
+            return 1
         print(json.dumps({"ticket": ticket.id, "status": ticket.status.value}))
         return 0
     if args.superagent_command == "brief":

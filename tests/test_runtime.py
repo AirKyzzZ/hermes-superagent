@@ -340,3 +340,65 @@ def test_a_failed_send_and_heartbeat_say_what_the_command_printed(
     runtime.store.drop_message(listed["seq"], "test")
     [heartbeat] = [error for error in tick(open_runtime(home)).errors if error.startswith("heartbeat")]
     assert heartbeat.endswith("exited 22: ping refused") and "secret-check" not in heartbeat
+
+
+def test_cancelling_an_unknown_or_ended_ticket_says_so_without_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from superagent.cli import main
+
+    home = home_with_config(tmp_path)
+    assert main(["--home", str(home), "cancel", "tk-typo"]) == 1
+    assert "no such ticket: tk-typo; superagent status lists the open tickets" in capsys.readouterr().err
+    ingest = ["ingest", "--source", "github", "--thread", "pr/9", "--actor", "alice", "--text", "fix", "--addressed"]
+    main(["--home", str(home), *ingest])
+    ticket = open_runtime(home).store.list_tickets()[0].id
+    assert main(["--home", str(home), "cancel", ticket]) == 0
+    capsys.readouterr()
+    assert main(["--home", str(home), "cancel", ticket]) == 1
+    assert f"ticket {ticket} has already ended" in capsys.readouterr().err
+
+
+def test_a_locked_database_is_named_without_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from superagent.cli import main
+
+    home = home_with_config(tmp_path)
+    open_runtime(home)
+    monkeypatch.setattr("superagent.store.BUSY_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr("superagent.ledger.BUSY_TIMEOUT_SECONDS", 0.05)
+    holder = sqlite3.connect(home / "superagent.db", isolation_level=None)
+    try:
+        holder.execute("BEGIN EXCLUSIVE")
+        assert main(["--home", str(home), "status"]) == 1
+    finally:
+        holder.close()
+    assert "superagent.db is held by another process (database is locked)" in capsys.readouterr().err
+
+
+def readonly_error() -> None:
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        connection.execute("CREATE TABLE t (x)")
+    finally:
+        connection.close()
+
+
+def test_a_read_only_database_is_named_and_other_sqlite_errors_still_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from superagent.cli import main
+
+    home = home_with_config(tmp_path)
+    monkeypatch.setattr("superagent.cli.open_runtime", lambda home: readonly_error())
+    assert main(["--home", str(home), "status"]) == 1
+    assert "superagent.db can't be written (attempt to write a readonly database)" in capsys.readouterr().err
+
+    def missing_table(home: Path) -> None:
+        sqlite3.connect(":memory:").execute("SELECT * FROM missing")
+
+    monkeypatch.setattr("superagent.cli.open_runtime", missing_table)
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        main(["--home", str(home), "status"])
