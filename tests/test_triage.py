@@ -215,3 +215,12 @@ def test_area_lines_redact_secrets_in_titles(tmp_path: Path) -> None:
     sent: list[tuple[str, str]] = []
     triage_new(ledger, *config_rules(), lambda channel, text: sent.append((channel, text)))
     assert "abcdef123456" not in sent[0][1]
+
+
+def test_a_capped_area_message_names_the_home_to_list_the_rest(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / DB_FILENAME)
+    for number in range(25):
+        record(ledger, "github", f"acme/app#{number}", repo="acme/app")
+    sent: list[str] = []
+    triage_new(ledger, *config_rules(), lambda _, text: sent.append(text), command="hermes superagent --home /srv/sa")
+    assert sent[0].endswith("- and 5 more, see hermes superagent --home /srv/sa ledger list")

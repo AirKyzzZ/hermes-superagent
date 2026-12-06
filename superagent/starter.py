@@ -7,7 +7,7 @@ from pathlib import Path
 from shutil import which
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .config import CONFIG_FILENAME, LAST_GOOD_FILENAME, parse_config
+from .config import CONFIG_FILENAME, LAST_GOOD_FILENAME, command_for, parse_config
 
 DOCS = "https://github.com/AirKyzzZ/hermes-superagent"
 INSTALL_GUIDE = f"{DOCS}/blob/main/docs/dogfood-install.md"
@@ -119,7 +119,7 @@ def write_starter(home: Path, text: str) -> Path:
 
 
 def next_steps(home: Path, choices: Choices, cli: str) -> str:
-    base = f"{cli} --home {home}"
+    base = command_for(cli, home)
     detected = (
         ("github", choices.github),
         ("gitlab", choices.gitlab),

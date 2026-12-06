@@ -100,7 +100,12 @@ def parse_triage(rules: object, areas: object) -> tuple[tuple[TriageRule, ...], 
 
 
 def triage_new(
-    ledger: Ledger, rules: Sequence[TriageRule], channels: Mapping[str, str], notify: Notify | None = None
+    ledger: Ledger,
+    rules: Sequence[TriageRule],
+    channels: Mapping[str, str],
+    notify: Notify | None = None,
+    *,
+    command: str = "superagent",
 ) -> None:
     if not rules:
         return
@@ -131,7 +136,7 @@ def triage_new(
             for item, _ in entries[:LINES_PER_MESSAGE]
         ]
         if len(entries) > LINES_PER_MESSAGE:
-            lines.append(f"- and {len(entries) - LINES_PER_MESSAGE} more, see superagent ledger list")
+            lines.append(f"- and {len(entries) - LINES_PER_MESSAGE} more, see {command} ledger list")
         notify(channels[area], "\n".join([f"New in {area}:", *lines]))
         for item, key in entries:
             ledger.announce_once(item.id, key)

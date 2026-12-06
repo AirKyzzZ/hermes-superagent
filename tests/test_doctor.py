@@ -228,7 +228,8 @@ def test_doctor_names_each_failure_and_never_records_items(
     assert named(checks, "tasks").status is Status.FAIL and "exited 3" in named(checks, "tasks").detail
     assert named(checks, "notes") == Check("notes", Status.OK, named(checks, "notes").detail)
     assert named(checks, "notes").detail.startswith("1 item in")
-    assert named(checks, "agents") == Check("agents", Status.WARN, NOT_HOOKED.format(where=tmp_path / "no-sessions"))
+    unhooked = NOT_HOOKED.format(where=tmp_path / "no-sessions", command=f"superagent --home {home}")
+    assert named(checks, "agents") == Check("agents", Status.WARN, unhooked)
     assert Ledger(home / DB_FILENAME).items() == []
     assert Ledger(home / DB_FILENAME).sources() == []
     assert main(["--home", str(home), "doctor", "--json"]) == 1
@@ -290,7 +291,8 @@ def test_an_agents_host_warns_until_its_hook_has_run(tmp_path: Path, monkeypatch
     [spec] = parse_specs({"agents": {"type": "agents", "every": "0s"}})
     connector = build_connector(spec)
     unhooked = connector.poll("")
-    assert unhooked.notes == (NOT_HOOKED.format(where=sessions),) and not unhooked.problems and not unhooked.complete
+    assert unhooked.notes == (NOT_HOOKED.format(where=sessions, command="superagent"),)
+    assert not unhooked.problems and not unhooked.complete
     ledger = Ledger(tmp_path / "s.db")
     poll_sources(ledger, [spec], {spec.name: connector}, 60)
     assert ledger.source("agents").failures == 0 and ledger.source("agents").last_error == ""
@@ -391,3 +393,34 @@ def test_a_host_that_loses_its_hook_keeps_its_sessions_open(tmp_path: Path, monk
     assert item.is_open and item.missing_since is None
     assert ledger.source("agents").failures == 1 and str(sessions) in ledger.source("agents").last_error
     assert connectors[spec.name].poll(ledger.source("agents").cursor).problems
+
+
+def test_doctor_hints_name_the_command_and_home_it_checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SUPERAGENT_SESSIONS_DIR", str(tmp_path / "no-sessions"))
+    home = write(
+        tmp_path / "sa",
+        '[channels]\nalerts = "discord:1"\n[outbound]\nargv = ["false", "{channel}", "{text}"]\n'
+        '[connectors.agents]\ntype = "agents"\n',
+    )
+    prefix = f"hermes superagent --home {home}"
+    checks = diagnose(home, cli="hermes superagent")
+    assert named(checks, "tick").detail == f"no tick has run yet, schedule {prefix} tick every few minutes"
+    assert named(checks, "agents").detail.endswith(f"install it with {prefix} agents --hook-script")
+    open_runtime(home).store.raise_alert_now("k", "it broke", "discord:1")
+    tick(open_runtime(home))
+    assert named(diagnose(home, poll=False, cli="hermes superagent"), "outbox").detail.endswith(f"see {prefix} outbox")
+
+
+def test_hints_name_a_relative_home_by_its_absolute_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    write(tmp_path / "sa", '[channels]\nalerts = "discord:1"\n')
+    detail = named(diagnose(Path("sa"), poll=False), "tick").detail
+    assert detail == f"no tick has run yet, schedule superagent --home {tmp_path / 'sa'} tick every few minutes"
+
+
+def test_setup_next_steps_quote_a_home_with_a_space(tmp_path: Path) -> None:
+    from superagent.starter import next_steps
+
+    home = tmp_path / "my home"
+    steps = next_steps(home, Choices(hermes="hermes"), "hermes superagent")
+    assert f"`hermes superagent --home '{home}' doctor`" in steps

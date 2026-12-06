@@ -18,7 +18,7 @@ KEYS = frozenset({"host", "python", "stall_after", "timeout", "relaunch", "nudge
 GONE_CLOSES_AFTER_SECONDS = 3600.0
 NUDGE_TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,!?-]{0,199}")
 ACT_MARGIN_SECONDS = 10.0
-NOT_HOOKED = "no Claude Code hook has written to {where} on this host, install it with superagent agents --hook-script"
+NOT_HOOKED = "no Claude Code hook has written to {where} on this host, install it with {command} agents --hook-script"
 HOOK_SEEN = "hook seen"
 SSH_FAILED = 255
 NOT_FOUND = 127
@@ -40,6 +40,7 @@ class AgentsConnector:
     retry_after: float = 600.0
     cmux: str = "cmux"
     tmux: str = "tmux"
+    command: str = "superagent"
 
     def poll(self, cursor: str) -> Poll:
         report = self._probe()
@@ -84,7 +85,7 @@ class AgentsConnector:
         if report.get("hooked") is True:
             return Poll(tuple(items), complete=True, cursor=HOOK_SEEN)
         where = str(report.get("sessions_dir") or "the sessions folder")
-        missing = (NOT_HOOKED.format(where=where),)
+        missing = (NOT_HOOKED.format(where=where, command=self.command),)
         if cursor == HOOK_SEEN:
             return Poll(tuple(items), complete=False, cursor=HOOK_SEEN, problems=missing)
         return Poll(tuple(items), complete=False, notes=missing)

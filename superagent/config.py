@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import shlex
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
@@ -85,7 +86,11 @@ class NotSetUpError(ConfigError):
         self.home = home
 
     def hint(self, cli: str) -> str:
-        return f'{self}: run "{cli} --home {self.home} setup" first'
+        return f'{self}: run "{command_for(cli, self.home)} setup" first'
+
+
+def command_for(cli: str, home: Path) -> str:
+    return f"{cli} --home {shlex.quote(str(home.absolute()))}"
 
 
 def parse_config(raw: str) -> Config:
