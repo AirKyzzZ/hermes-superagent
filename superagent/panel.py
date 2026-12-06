@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from .agents import ATTENTION_STATES, cwd_name, redact
 from .config import DB_FILENAME, WORKDIRS_DIRNAME, Config, load_config
 from .connectors import CONNECTOR_NAME, ConnectorSpec
+from .connectors.agents import HOOK_SEEN, NOT_HOOKED
 from .doctor import tick_check
 from .ledger import Item, ItemState, LedgerError, item_from_row, source_state_from_row
 from .panel_page import PAGE, SCRIPT
@@ -83,8 +84,9 @@ def snapshot(home: Path, config: Config, now: float | None = None) -> dict[str, 
             item_from_row(row) for row in connection.execute("SELECT * FROM items WHERE state NOT IN (?, ?)", _CLOSED)
         ]
         sources = _sources(connection, config.connectors, items, moment)
+        hosts = _hosts(connection, config.connectors)
         workers = _workers(connection, config, moment)
-        sessions = _sessions(config.connectors, items)
+        sessions = _sessions(config.connectors, items, hosts)
         _infer_projects(workers, sessions, items, config)
         return {
             **base,
@@ -94,6 +96,7 @@ def snapshot(home: Path, config: Config, now: float | None = None) -> dict[str, 
             + [session for session in sessions if session["state"] in ("working", "background")],
             "workers": workers,
             "sessions": sessions,
+            "hosts": hosts,
             "ledger": _ledger(items, config, local, moment),
             "sources": sources,
             "feed": _feed(connection),
@@ -304,8 +307,11 @@ def _item_kind(item: Item) -> str:
     return "issue" if "/issues/" in item.url else "item"
 
 
-def _sessions(specs: Sequence[ConnectorSpec], items: Sequence[Item]) -> list[dict[str, object]]:
+def _sessions(
+    specs: Sequence[ConnectorSpec], items: Sequence[Item], hosts: Sequence[dict[str, object]]
+) -> list[dict[str, object]]:
     boards = {spec.name: spec for spec in specs if spec.type == "agents"}
+    unreachable = {host["name"] for host in hosts if host["status"] == "unreachable"}
     sessions = []
     for item in items:
         if item.connector not in boards:
@@ -321,9 +327,40 @@ def _sessions(specs: Sequence[ConnectorSpec], items: Sequence[Item]) -> list[dic
                 "state": item.meta.get("state", ""),
                 "since": item.last_changed,
                 "detail": _text(item.excerpt or item.meta.get("error", "")),
+                "stale": item.connector in unreachable,
             }
         )
     return sessions
+
+
+def _hosts(connection: sqlite3.Connection, specs: Sequence[ConnectorSpec]) -> list[dict[str, object]]:
+    rows = {row["connector"]: row for row in connection.execute("SELECT * FROM sources").fetchall()}
+    unhooked = NOT_HOOKED.partition("{where}")[0]
+    hosts = []
+    for spec in specs:
+        if spec.type != "agents":
+            continue
+        state = source_state_from_row(spec.name, rows.get(spec.name))
+        if state.failures and not state.last_error.startswith(unhooked):
+            status, detail = "unreachable", state.last_error
+        elif state.failures:
+            status, detail = "not hooked", state.last_error
+        elif state.last_ok is None:
+            status, detail = "not polled", ""
+        elif state.cursor != HOOK_SEEN:
+            status, detail = "not hooked", NOT_HOOKED.format(where="its sessions folder")
+        else:
+            status, detail = "ok", ""
+        hosts.append(
+            {
+                "name": spec.name,
+                "status": status,
+                "detail": _text(detail),
+                "failures": state.failures,
+                "last_ok": state.last_ok,
+            }
+        )
+    return hosts
 
 
 def _sources(
@@ -418,7 +455,7 @@ def _attention(
             "kind": "session",
             "tone": "you" if session["state"] == "waiting" else "bad",
             "title": " · ".join(str(part) for part in (session["project"], session["branch"]) if part),
-            "detail": f"{session['host']} · {session['state']}",
+            "detail": f"{session['host']} · {session['state']}" + (" · host unreachable" if session["stale"] else ""),
             "quote": session["detail"],
             "handle": session["handle"],
             "since": session["since"],

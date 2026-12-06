@@ -658,3 +658,40 @@ def test_the_header_says_whether_the_tick_is_alive(
     tick = snapshot(tmp_path, config, now=1150.0)["tick"]
     assert isinstance(tick, dict)
     assert tick["status"] == status and says in str(tick["text"])
+
+
+def host_status(tmp_path: Path, config: Config) -> dict[str, object]:
+    hosts = snapshot(tmp_path, config)["hosts"]
+    assert isinstance(hosts, list) and [host["name"] for host in hosts] == ["vps"]
+    return dict(hosts[0])
+
+
+def test_each_agents_host_says_whether_it_answers_and_has_its_hook(tmp_path: Path) -> None:
+    _, _, ledger, config = build(tmp_path)
+    assert host_status(tmp_path, config)["status"] == "not polled"
+    ledger.begin_poll("vps")
+    ledger.poll_succeeded("vps", count=0, new_items=0, cursor="", applied=False, held=False)
+    unhooked = host_status(tmp_path, config)
+    assert unhooked["status"] == "not hooked" and "--hook-script" in str(unhooked["detail"])
+    ledger.poll_succeeded("vps", count=0, new_items=0, cursor="hook seen", applied=False, held=False)
+    healthy = host_status(tmp_path, config)
+    assert healthy["status"] == "ok" and healthy["detail"] == "" and isinstance(healthy["last_ok"], float)
+    ledger.poll_failed("vps", "no Claude Code hook has written to /home/you/.superagent/sessions on this host")
+    assert host_status(tmp_path, config)["status"] == "not hooked"
+
+
+def test_sessions_from_a_host_that_stopped_answering_are_marked_stale(tmp_path: Path) -> None:
+    _, _, ledger, config = build(tmp_path)
+    ledger.record("vps", SourceItem("s1", "api", excerpt="Ship it?", meta={"state": "waiting", "cwd": "/code/api"}))
+    ledger.begin_poll("vps")
+    ledger.poll_succeeded("vps", count=1, new_items=1, cursor="hook seen", applied=True, held=False)
+    sessions = snapshot(tmp_path, config)["sessions"]
+    assert isinstance(sessions, list) and sessions[0]["stale"] is False
+    ledger.poll_failed("vps", "ssh exited 255, its code for a failed connection or login")
+    shot = snapshot(tmp_path, config)
+    hosts, sessions, attention = shot["hosts"], shot["sessions"], shot["attention"]
+    assert isinstance(hosts, list) and isinstance(sessions, list) and isinstance(attention, list)
+    assert hosts[0]["status"] == "unreachable" and hosts[0]["failures"] == 1
+    assert str(hosts[0]["detail"]).startswith("ssh exited 255")
+    assert sessions[0]["stale"] is True
+    assert [card["detail"] for card in attention] == ["vps · waiting · host unreachable"]
