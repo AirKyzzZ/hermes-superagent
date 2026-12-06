@@ -13,6 +13,7 @@ hermes superagent --home ~/superagent doctor
 | [GitHub](#github) | `github` | `gh` logged in | an open issue or PR assigned to you, asking for your review, or mentioning you | tracked |
 | [GitLab](#gitlab) | `gitlab` | `glab` logged in | an assigned issue or merge request, a review request, a pending todo | tracked |
 | [Todoist](#todoist) | `todoist` | `td` logged in | an active task | tracked |
+| [Taskwarrior](#taskwarrior) | `command` | `task` | a pending task | tracked |
 | [Markdown](#markdown) | `markdown` | Markdown files, such as an Obsidian vault or a `TODO.md` | an open `- [ ]` task | tracked |
 | [Gmail](#gmail) | `gmail` | `gog` logged in | an inbox thread, closed once it's archived or trashed | tracked |
 | [WhatsApp](#whatsapp) | `whatsapp` | `wacli` linked and syncing | a chat with a listed contact whose last message isn't yours | tracked |
@@ -52,6 +53,21 @@ every = "10m"
 [connectors.todoist]
 type = "todoist"
 every = "5m"
+```
+
+## Taskwarrior
+
+A `command` block, no new code. The export is a list at the top level, so `items` stays out, and `status:waiting` keeps a task you've set to wait on the list. A task that leaves the list is looked up by its UUID, and `rc.json.array=off` makes that one-task export an object, so it only closes once Taskwarrior says it's completed or deleted. A task purged before that lookup stays open for you to close. `env` passes `TASKRC` and `TASKDATA` through when they're set, and changes nothing when they aren't.
+
+```toml
+[connectors.taskwarrior]
+type = "command"
+every = "10m"
+argv = ["task", "status:pending", "or", "status:waiting", "export"]
+fields = { id = "uuid", title = "description", status = "status" }
+confirm_argv = ["task", "rc.json.array=off", "{id}", "export"]
+closed = ["completed", "deleted"]
+env = ["TASKRC", "TASKDATA"]
 ```
 
 ## Markdown
