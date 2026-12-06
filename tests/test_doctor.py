@@ -409,3 +409,18 @@ def test_doctor_hints_name_the_command_and_home_it_checked(tmp_path: Path, monke
     open_runtime(home).store.raise_alert_now("k", "it broke", "discord:1")
     tick(open_runtime(home))
     assert named(diagnose(home, poll=False, cli="hermes superagent"), "outbox").detail.endswith(f"see {prefix} outbox")
+
+
+def test_hints_name_a_relative_home_by_its_absolute_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    write(tmp_path / "sa", '[channels]\nalerts = "discord:1"\n')
+    detail = named(diagnose(Path("sa"), poll=False), "tick").detail
+    assert detail == f"no tick has run yet, schedule superagent --home {tmp_path / 'sa'} tick every few minutes"
+
+
+def test_setup_next_steps_quote_a_home_with_a_space(tmp_path: Path) -> None:
+    from superagent.starter import next_steps
+
+    home = tmp_path / "my home"
+    steps = next_steps(home, Choices(hermes="hermes"), "hermes superagent")
+    assert f"`hermes superagent --home '{home}' doctor`" in steps

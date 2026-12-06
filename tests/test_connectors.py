@@ -556,3 +556,23 @@ def test_source_hints_name_the_command_for_the_home(tmp_path: Path) -> None:
     poll(*[str(n) for n in range(25)])
     assert sent[-1].endswith(f"- and 5 more, see {command} ledger list --connector tasks")
     assert any(text.endswith(f"run `{command} ledger accept tasks`") for text in poll("x"))
+
+
+def test_source_hints_survive_chat_safe_with_a_dotted_home(tmp_path: Path) -> None:
+    from superagent.config import command_for
+    from superagent.router import chat_safe
+
+    ledger = Ledger(tmp_path / "s.db")
+    spec = ConnectorSpec("tasks", "command", every_seconds=0, channel="discord:1", announce_new=True)
+    command = command_for("hermes superagent", Path("/home/u/.hermes/superagent.d"))
+    sent: list[str] = []
+
+    def poll(*ids: str) -> list[str]:
+        connectors = {spec.name: ScriptedConnector([snapshot(*ids)])}
+        warnings = poll_sources(ledger, [spec], connectors, 60, lambda _, text: sent.append(text), command=command)
+        return [chat_safe(warning.text) for warning in warnings]
+
+    poll("seed")
+    poll(*[str(n) for n in range(25)])
+    assert chat_safe(sent[-1]).endswith(f"see {command} ledger list --connector tasks")
+    assert any(text.endswith(f"run `{command} ledger accept tasks`") for text in poll("x"))

@@ -90,7 +90,7 @@ class NotSetUpError(ConfigError):
 
 
 def command_for(cli: str, home: Path) -> str:
-    return f"{cli} --home {shlex.quote(str(home))}"
+    return f"{cli} --home {shlex.quote(str(home.absolute()))}"
 
 
 def parse_config(raw: str) -> Config:
