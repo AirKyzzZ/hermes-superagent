@@ -7,21 +7,22 @@ import os
 import re
 import subprocess
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .brief import BriefSettings, build_brief
+from .brief import Brief, BriefSettings, build_brief
 from .config import DB_FILENAME, WORKDIRS_DIRNAME, Config, command_for, load_config
 from .connectors import Connector, build_connector
 from .connectors.agents import AgentsConnector
 from .domain import Ticket
 from .ledger import Ledger
 from .polling import SourceWarning, poll_sources
+from .quota import Held, QuotaGate
 from .relaunch import relaunch_sessions
-from .router import Assessor, Router, Sender, chat_safe
+from .router import Assessor, Router, Sender, chat_safe, task_label
 from .store import Store, split_message
 from .triage import triage_new
 from .watchdog import CheckResult, DriftJudge, check_once
@@ -68,8 +69,14 @@ def open_runtime(home: Path, cli: str = "superagent") -> Runtime:
     command = command_for(cli, home)
     backend = SubprocessBackend(config.worker_argv, home / WORKDIRS_DIRNAME, on_behalf_of=config.on_behalf_of)
     connectors = {spec.name: _with_command(build_connector(spec), command) for spec in config.connectors}
-    router = Router(Store(db_path), config.rules, backend, config.max_running)
-    return Runtime(home, config, router, Ledger(db_path), connectors, command)
+    ledger = Ledger(db_path)
+    router = Router(Store(db_path), config.rules, backend, config.max_running, _quota_gate(config, ledger))
+    return Runtime(home, config, router, ledger, connectors, command)
+
+
+def _quota_gate(config: Config, ledger: Ledger) -> QuotaGate | None:
+    spec = next((spec for spec in config.connectors if spec.name == config.quota_source), None)
+    return QuotaGate(ledger, spec, config.quota_floor) if spec is not None and config.quota_floor else None
 
 
 def _with_command(connector: Connector, command: str) -> Connector:
@@ -287,12 +294,26 @@ def send_brief_when_due(runtime: Runtime, now: float | None = None) -> bool:
 
 def save_brief(runtime: Runtime, day: str, moment: float) -> bool:
     since = runtime.ledger.last_brief(moment) or moment - 86400
-    settings = BriefSettings(runtime.config.stale_after_seconds, runtime.config.brief_timezone, runtime.command)
     live = {ticket.id for ticket in runtime.store.live_tickets()}
-    brief = build_brief(runtime.ledger, runtime.config.connectors, since, moment, settings, live)
+    brief = current_brief(runtime, since, moment, live)
     first, *rest = split_message(brief.text)
     parts = [first, *(part.replace(") ", f") [{day}] ", 1) for part in rest)]
     return runtime.ledger.save_brief(day, moment, runtime.config.brief_channel, parts, brief.shown)
+
+
+def current_brief(runtime: Runtime, since: float, moment: float, live: Collection[str] = ()) -> Brief:
+    settings = BriefSettings(runtime.config.stale_after_seconds, runtime.config.brief_timezone, runtime.command)
+    held = _held_by_quota(runtime, moment)
+    return build_brief(runtime.ledger, runtime.config.connectors, since, moment, settings, live, held)
+
+
+def _held_by_quota(runtime: Runtime, moment: float) -> Held | None:
+    gate = runtime.router.quota
+    remaining = gate.holding(moment) if gate is not None else None
+    if gate is None or remaining is None:
+        return None
+    tasks = tuple(task_label(ticket.id, ticket.goal) for ticket in runtime.store.queued_tickets(never_started=True))
+    return Held(remaining, gate.floor, tasks)
 
 
 def _raise_alerts(runtime: Runtime, errors: list[str], warnings: list[SourceWarning]) -> list[tuple[str, str, str]]:

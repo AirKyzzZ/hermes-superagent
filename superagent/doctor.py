@@ -13,6 +13,7 @@ from pathlib import Path
 from .config import CONFIG_FILENAME, NotSetUpError
 from .connectors import ConnectorSpec
 from .polling import source_health
+from .quota import QuotaGate
 from .runtime import TICK_LOCK_FILENAME, Runtime, last_tick, open_runtime
 
 TICK_QUIET_SECONDS = 15 * 60.0
@@ -48,6 +49,8 @@ def diagnose(home: Path, *, poll: bool = True, cli: str = "superagent") -> list[
         _alerts(runtime),
         _outbox(runtime),
     ]
+    if runtime.router.quota is not None:
+        checks.append(_quota_floor(runtime.router.quota, now))
     if poll and runtime.config.connectors:
         with _tick_lock(home) as held:
             if held:
@@ -147,6 +150,21 @@ def _outbox(runtime: Runtime) -> Check:
         detail += f", see {runtime.command} outbox"
         return Check("outbox", Status.FAIL, detail)
     return Check("outbox", Status.OK, f"{waiting} waiting")
+
+
+def _quota_floor(gate: QuotaGate, now: float) -> Check:
+    reading = gate.reading()
+    if reading is None:
+        return Check("quota floor", Status.WARN, f"no claude reading from {gate.spec.name} yet, so nothing is held")
+    if gate.is_stale(reading, now):
+        old = _minutes(now - reading.seen)
+        return Check(
+            "quota floor", Status.WARN, f"the claude reading from {gate.spec.name} is {old} old, so nothing is held"
+        )
+    left = f"claude at {reading.remaining:.0f}% left"
+    if reading.remaining < gate.floor:
+        return Check("quota floor", Status.OK, f"{left}, under the {gate.floor:g}% floor, so new work waits")
+    return Check("quota floor", Status.OK, f"{left}, new work waits under {gate.floor:g}%")
 
 
 def _poll(runtime: Runtime, spec: ConnectorSpec) -> Check:

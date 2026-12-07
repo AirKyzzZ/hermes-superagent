@@ -9,6 +9,7 @@ from .agents import ATTENTION_STATES, redact
 from .connectors import ConnectorSpec
 from .ledger import Item, ItemState, Ledger
 from .polling import source_health
+from .quota import Held
 from .router import chat_safe
 
 UNTRACKED_ACTOR = "rule:untracked"
@@ -37,6 +38,7 @@ def build_brief(
     now: float,
     settings: BriefSettings,
     live_tickets: Collection[str] = (),
+    held: Held | None = None,
 ) -> Brief:
     untracked = {spec.name for spec in specs if not spec.track}
     day = datetime.fromtimestamp(now, ZoneInfo(settings.timezone)).strftime("%a %d %b")
@@ -61,6 +63,9 @@ def build_brief(
             + [f"{name}: {count} open" for name, count in counts.items() if name not in untracked],
         ),
     ]
+    if held is not None:
+        under = f"Held while the Claude quota is at {held.remaining:.0f}%, under the {held.floor:g}% floor"
+        sections.append((under, [_flat(task)[:TITLE_LIMIT] for task in held.tasks]))
     waiting = pick(
         [item for item in open_items if item.state is ItemState.WAITING or item.meta.get("state") in _ATTENTION]
     )

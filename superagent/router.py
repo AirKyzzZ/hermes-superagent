@@ -21,6 +21,7 @@ from .domain import (
 )
 from .framing import frame_trigger, frame_untrusted
 from .gate import RuleMode, Rules, SemanticRule, SourcePolicy, gate
+from .quota import QuotaGate
 from .store import OutboxMessage, Store
 from .worker import WorkerBackend
 
@@ -86,11 +87,19 @@ class NotAdmittedError(PermissionError):
 
 
 class Router:
-    def __init__(self, store: Store, rules: Rules, backend: WorkerBackend, max_running: int = 0) -> None:
+    def __init__(
+        self,
+        store: Store,
+        rules: Rules,
+        backend: WorkerBackend,
+        max_running: int = 0,
+        quota: QuotaGate | None = None,
+    ) -> None:
         self.store = store
         self.rules = rules
         self.backend = backend
         self.max_running = max_running
+        self.quota = quota
 
     def ingest(self, trigger: Trigger, *, auto_dispatch: bool = True) -> Disposition:
         decision = gate(trigger, self.rules)
@@ -250,15 +259,20 @@ class Router:
         return rules is not None and trigger.actor in rules.allow
 
     def start_worker(self, ticket: Ticket, *, restart: bool = False) -> Assignment | None:
-        created = self.store.create_assignment(ticket.id, self.max_running, self._queued_text(ticket), restart=restart)
+        created = self.store.create_assignment(
+            ticket.id, self.max_running, self._queued_text(ticket), restart=restart, held_text=self._held_text(ticket)
+        )
         if created is None:
             return None
         return self._launch(ticket, *created)
 
     def start_queued(self) -> list[Assignment]:
         started = []
+        holding = self.quota is not None and self.quota.holding() is not None
         for ticket in self.store.queued_tickets():
             assignment = self.start_worker(ticket)
+            if assignment is None and holding:
+                continue
             if assignment is None:
                 break
             started.append(assignment)
@@ -268,6 +282,15 @@ class Router:
         running = f"{self.max_running} worker is" if self.max_running == 1 else f"{self.max_running} workers are"
         label = task_label(ticket.id, ticket.goal)
         return chat_safe(shorten(f"Queued {label}: {running} already running, it starts when one finishes"))
+
+    def _held_text(self, ticket: Ticket) -> str:
+        quota = self.quota
+        remaining = quota.holding() if quota is not None else None
+        if quota is None or remaining is None:
+            return ""
+        label = task_label(ticket.id, ticket.goal)
+        under = f"the Claude quota is at {remaining:.0f}%, under the {quota.floor:g}% floor"
+        return chat_safe(shorten(f"Queued {label}: {under}, it starts when it's back above"))
 
     def _launch(self, ticket: Ticket, assignment: Assignment, token: str) -> Assignment:
         pending = self.store.pending_inputs(ticket.id)
@@ -312,7 +335,9 @@ class Router:
         return Disposition(Outcome.PASSED_THROUGH, "thread has a live subscriber", tuple(subscribers))
 
     def _resume_if_waiting(self, ticket: Ticket) -> None:
-        resumed = self.store.resume_waiting_ticket(ticket.id, self.max_running, self._queued_text(ticket))
+        resumed = self.store.resume_waiting_ticket(
+            ticket.id, self.max_running, self._queued_text(ticket), held_text=self._held_text(ticket)
+        )
         if resumed is not None:
             self._launch(ticket, *resumed)
 
