@@ -22,7 +22,9 @@ FAKE_CLAUDE = Path(__file__).with_name("fake_claude.py")
 GUIDE = (REPO / "docs" / "claude-code-worker.md").read_text(encoding="utf-8")
 RECIPE = re.search(r"```toml\n(\[worker\]\n.*?)```", GUIDE, re.S)
 GOAL = "fix the flaky cart test"
-WRITE_ARGV = "import json, sys; open('argv.json', 'w').write(json.dumps(sys.argv[1:]))"
+WRITE_ARGV = (
+    "import json, os, sys; open('argv.tmp', 'w').write(json.dumps(sys.argv[1:])); os.replace('argv.tmp', 'argv.json')"
+)
 
 
 def recipe() -> str:
@@ -54,7 +56,7 @@ def claude_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_argv_gets_the_ticket_and_the_absolute_workdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    argv = [sys.executable, "-c", WRITE_ARGV, "{ticket}", "{workdir}", "read {brief} now"]
+    argv = [sys.executable, "-c", WRITE_ARGV, "{ticket}", "{workdir}", "read {brief} now", "${ticket} ${workdir}"]
     backend = SubprocessBackend(argv, Path("w"))
     mandate = Mandate("v1", GOAL, Strength.EXPLICIT, "alice", "chat", "t1")
     backend.start(
@@ -64,7 +66,12 @@ def test_argv_gets_the_ticket_and_the_absolute_workdir(tmp_path: Path, monkeypat
     )
     workdir = tmp_path / "w" / "tk-1" / "as-1"
     wait_for(workdir / "argv.json")
-    assert json.loads((workdir / "argv.json").read_text()) == ["tk-1", str(workdir), f"read {workdir}/brief.md now"]
+    assert json.loads((workdir / "argv.json").read_text()) == [
+        "tk-1",
+        str(workdir),
+        f"read {workdir}/brief.md now",
+        "${ticket} ${workdir}",
+    ]
 
 
 def test_the_recipe_parses() -> None:

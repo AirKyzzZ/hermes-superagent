@@ -23,10 +23,10 @@ if "--allowedTools" not in options:
 allowed = options[options.index("--allowedTools") + 1 :]
 bash_rules = [match.group(1) for rule in allowed if (match := re.fullmatch(r"Bash\((.*)\)", rule))]
 
-brief = re.search(r"(/\S+/brief\.md)", prompt)
+brief = re.search(r"Read (/.+?/brief\.md) and ", prompt)
 if not brief or not Path(brief.group(1)).is_file():
     fail(f"the prompt names no brief that exists: {prompt}")
-workdir = re.search(r"from (/\S+),", prompt)
+workdir = re.search(r" from (/.+?), never ", prompt)
 if not workdir or not Path(workdir.group(1)).samefile(os.getcwd()):
     fail(f"the prompt names no workdir matching {os.getcwd()}: {prompt}")
 if not (Path.cwd() / ".superagent-identity.json").is_file():

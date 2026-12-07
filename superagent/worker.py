@@ -32,7 +32,7 @@ _LEADERLESS_GROUP_MAX_AGE_SECONDS = 6 * 3600.0
 _OUTPUT_TAIL_BYTES = 4000
 _TERMINAL_ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 ARGV_PLACEHOLDERS = ("brief", "ticket", "workdir")
-_PLACEHOLDER = re.compile(r"\{(" + "|".join(ARGV_PLACEHOLDERS) + r")\}")
+_PLACEHOLDER = re.compile(r"(?<!\$)\{(" + "|".join(ARGV_PLACEHOLDERS) + r")\}")
 
 
 class WorkerStopError(RuntimeError):
