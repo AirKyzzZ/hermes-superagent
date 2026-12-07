@@ -381,6 +381,10 @@ The rendered prompt becomes the goal, the comment's author is checked against `a
 
 </details>
 
+### Run Claude Code as the worker
+
+Each task can run as its own `claude -p` session, started from `[worker] argv` with the brief, the ticket and the worker's directory, and reporting with `superagent report`. The same router or `superagent ingest`, watchdog and relay drive it, and it needs no Hermes. [The Claude Code worker guide](docs/claude-code-worker.md) has a tested `[worker]` block, what each flag allows and the limits.
+
 ## Configuration
 
 `superagent.toml` lives in the shared directory, and edits to its rules apply without a restart. Unknown keys and values of the wrong type are refused. If an edit is refused, for bad TOML, an unknown key, a wrong type or a missing value, the plugin keeps running on the last good copy while every tick fails with the error until it's fixed. Hermes gives hooks no mention flag, so chat messages always count as addressed, and team rules only see listed bots and `ingest` events for now.
@@ -395,7 +399,7 @@ The rendered prompt becomes the goal, the comment's author is checked against `a
 | `[sources."webhook:<route>"] via_router` | `false` | Lets the router's model read this webhook's admitted events instead of starting work directly. Authors still go through `allow` |
 | `[[semantic]] name`, `text` | required | A team rule, written in plain language |
 | `[[semantic]] mode` | `record` | `record` only logs, `act` opens a ticket |
-| `[worker] argv` | required for workers | Command for one worker, must reference `{brief}` |
+| `[worker] argv` | required for workers | Command for one worker, must reference `{brief}`. `{ticket}` and `{workdir}` give it the ticket id and its absolute directory, see [Claude Code as the worker](docs/claude-code-worker.md) |
 | `[worker] allow_same_user` | `false` | Allows host tools in a worker with no sandbox |
 | `[worker] max_running` | `0`, no cap | How many workers run at once. A task past the cap waits in a queue, says so once on its channel, and starts on the first tick after a worker finishes, oldest first. New work waits behind tasks already queued, and nothing starts from the queue without the tick. A restarted worker keeps its own slot, and a waiting task is never treated as stuck |
 | `[worker] on_behalf_of` | the sender's id | The name the router says it relays for, in its prompt and at the top of every worker brief, such as `Sam` |

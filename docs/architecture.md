@@ -76,7 +76,7 @@ The full list of threats and what's left of each is in [DESIGN.md](../DESIGN.md#
 | Process | Started by | Job |
 | --- | --- | --- |
 | Hermes gateway | You, as your Hermes service | Runs the plugin's hooks and tools for the router and worker profiles. Workers are told apart by their session directory, because every profile shares this process |
-| One worker per ticket | The router, through the `[worker] argv` you configure | Executes one task from its own directory and reports with `superagent_report`. `send_message` and cron are blocked |
+| One worker per ticket | The router, through the `[worker] argv` you configure | Executes one task from its own directory and reports with `superagent_report`, or with `superagent report` when it's an agent outside Hermes such as [Claude Code](claude-code-worker.md). `send_message` and cron are blocked |
 | `superagent tick` | Your timer, every 2 minutes or so | One pass of everything below, then it exits. A lock keeps two from overlapping |
 | Claude Code hook | Claude Code, on each session event | Appends a line to a local log that a read-only probe reads, over ssh for other machines. No Hermes needed |
 

@@ -6,6 +6,7 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 
 ### Added
 
+- Claude Code can be the worker: [a tested `[worker]` block](docs/claude-code-worker.md) runs `claude -p` on the brief with only edits in its directory and `superagent report` allowed, and its reports reach the ticket and relay like a Hermes worker's. `[worker] argv` also takes `{ticket}` and `{workdir}`, and an unknown placeholder is refused when the config loads.
 - The connector guide has a Taskwarrior block, a `command` connector over `task export` that keeps waiting tasks on the list and closes a task once Taskwarrior says it's completed or deleted.
 - The panel can act: answer a parked worker, cancel a task, accept a held-back snapshot or snooze an overdue item until tomorrow, with the same token as the page. An answer reaches the worker like a message in its thread and resumes it. `superagent panel --read-only` hides the buttons and refuses every action.
 - An `ics` connector reads any calendar shared as a link, such as a Google secret address or an Outlook share link, through `curl`, and lists the next few days' events as info. The address is kept secret, and repeating events aren't expanded yet: they're left out and `doctor` counts them.

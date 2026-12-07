@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shlex
 import tomllib
 from collections.abc import Mapping
@@ -13,6 +14,7 @@ from .connectors import ConnectorConfigError, ConnectorSpec, duration, parse_spe
 from .gate import Rules, RulesError, parse_rules
 from .triage import TriageError, TriageRule, parse_triage
 from .watchdog import WatchdogPolicy
+from .worker import ARGV_PLACEHOLDERS
 
 CONFIG_FILENAME = "superagent.toml"
 DB_FILENAME = "superagent.db"
@@ -108,6 +110,8 @@ def parse_config(raw: str) -> Config:
         raise ConfigError("[worker] argv is required: the command that runs one worker")
     if worker_argv and "{brief}" not in " ".join(worker_argv):
         raise ConfigError("[worker] argv must reference {brief}: the file holding the task")
+    if unknown := sorted(set(re.findall(r"\{(\w+)\}", " ".join(worker_argv))) - set(ARGV_PLACEHOLDERS)):
+        raise ConfigError(f"[worker] argv has unknown placeholders {unknown}: use {{brief}}, {{ticket}} or {{workdir}}")
     send_argv = _argv(data, "outbound")
     policy = _watchdog(_table(data, "watchdog"))
     allow_same_user = _table(data, "worker").get("allow_same_user", False)
