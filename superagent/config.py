@@ -37,7 +37,7 @@ _KNOWN_KEYS = {
     },
     "sources": {"policy", "allow", "bots", "pass_strangers", "notify", "via_router"},
     "semantic": {"name", "text", "mode"},
-    "worker": {"argv", "allow_same_user", "max_running", "on_behalf_of"},
+    "worker": {"argv", "allow_same_user", "max_running", "on_behalf_of", "quota_floor", "quota_source"},
     "outbound": {"argv"},
     "digest": {"channel"},
     "channels": {"alerts", "brief", "briefs"},
@@ -57,6 +57,8 @@ class Config:
     allow_same_user: bool = False
     max_running: int = 0
     on_behalf_of: str = ""
+    quota_floor: float = 0.0
+    quota_source: str = ""
     problem: str = ""
     digest_channel: str = ""
     alerts_channel: str = ""
@@ -119,6 +121,9 @@ def parse_config(raw: str) -> Config:
     on_behalf_of = _table(data, "worker").get("on_behalf_of", "")
     if not isinstance(on_behalf_of, str) or len(on_behalf_of) > 80 or not on_behalf_of.isprintable():
         raise ConfigError('[worker] on_behalf_of must be a short name on one line, such as "Sam"')
+    quota_floor = _table(data, "worker").get("quota_floor", 0)
+    if isinstance(quota_floor, bool) or not isinstance(quota_floor, (int, float)) or not 0 <= quota_floor <= 100:
+        raise ConfigError("[worker] quota_floor must be a percent from 0 to 100, 0 for no floor")
     digest_channel = _table(data, "digest").get("channel", "")
     if not isinstance(digest_channel, str):
         raise ConfigError("[digest] channel must be a string such as discord:123")
@@ -148,6 +153,7 @@ def parse_config(raw: str) -> Config:
         connectors = parse_specs(data.get("connectors", {}))
     except ConnectorConfigError as error:
         raise ConfigError(str(error)) from error
+    quota_source = _quota_source(_table(data, "worker").get("quota_source", ""), connectors, quota_floor)
     try:
         triage, area_channels = parse_triage(data.get("triage", []), data.get("areas", {}))
     except TriageError as error:
@@ -171,6 +177,8 @@ def parse_config(raw: str) -> Config:
         allow_same_user,
         max_running=max_running,
         on_behalf_of=on_behalf_of,
+        quota_floor=quota_floor,
+        quota_source=quota_source,
         digest_channel=digest_channel,
         alerts_channel=alerts_channel,
         heartbeat_argv=_argv(data, "heartbeat"),
@@ -202,6 +210,19 @@ def _argv(data: dict[str, object], name: str) -> tuple[str, ...]:
     if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
         raise ConfigError(f'[{name}] argv must be a list of strings, such as ["hermes", "send"]')
     return tuple(argv)
+
+
+def _quota_source(named: object, connectors: tuple[ConnectorSpec, ...], floor: float) -> str:
+    codexbars = [spec.name for spec in connectors if spec.type == "codexbar"]
+    if not isinstance(named, str) or (named and named not in codexbars):
+        raise ConfigError('[worker] quota_source must name a codexbar connector, such as "codexbar"')
+    if named or not floor:
+        return named
+    if not codexbars:
+        raise ConfigError("[worker] quota_floor reads the claude quota from a codexbar connector, add one")
+    if len(codexbars) > 1:
+        raise ConfigError("[worker] quota_source must say which codexbar connector holds the claude quota")
+    return codexbars[0]
 
 
 def _watchdog(section: dict[str, object]) -> WatchdogPolicy:

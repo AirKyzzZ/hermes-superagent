@@ -33,4 +33,3 @@ No ledger item starts work on its own, and mail and chat never will, because any
 ## Next
 
 - **Claude Code workers over ssh.** A worker that is a real Claude Code session in tmux or cmux on another machine, watched by the same watchdog.
-- **A quota gate.** When CodexBar reports the Claude quota under a floor, new work waits and the brief says how much is held.

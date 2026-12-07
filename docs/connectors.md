@@ -152,6 +152,8 @@ type = "codexbar"
 every = "1h"
 ```
 
+To hold new work while the Claude quota is low, add `quota_floor = 20` under `[worker]`, in percent left. New tasks wait in the worker queue until a reading is back above it, and the brief lists them. A missing or stale reading holds nothing, so check `doctor` once it's set. With several `codexbar` blocks, `quota_source` names the one to read.
+
 When it runs on another machine:
 
 ```toml

@@ -15,7 +15,6 @@ from datetime import datetime
 from pathlib import Path
 
 from .agents import ATTENTION_STATES, HOOK_SCRIPT, SessionState, settings_block
-from .brief import BriefSettings, build_brief
 from .briefwriter import BriefWriter, Pack, build_pack
 from .config import CONFIG_FILENAME, DB_FILENAME, ConfigError, NotSetUpError, ensure_set_up, load_config
 from .connectors import ConnectorError
@@ -27,7 +26,7 @@ from .panel import DEFAULT_PORT, allowed_hosts, panel_token, serve, snapshot
 from .parity import PastTask, PastTaskError, compare, load_past_tasks
 from .reporting import identity_from_workdir, submit_report
 from .router import Assessor, TicketEndedError, chat_safe
-from .runtime import Runtime, open_runtime, save_brief, tick
+from .runtime import Runtime, current_brief, open_runtime, save_brief, tick
 from .starter import check_choices, detect, next_steps, starter_config, write_starter
 from .store import TicketNotFoundError
 from .watchdog import DriftJudge
@@ -264,9 +263,8 @@ def run_command(
             save_brief(runtime, f"manual-{int(now)}", now)
             print("queued for", runtime.config.brief_channel)
             return 0
-        settings = BriefSettings(runtime.config.stale_after_seconds, runtime.config.brief_timezone, runtime.command)
         since = runtime.ledger.last_brief(now) or now - 86400
-        print(build_brief(runtime.ledger, runtime.config.connectors, since, now, settings).text)
+        print(current_brief(runtime, since, now).text)
         return 0
     if args.superagent_command == "briefs":
         return run_briefs(args, runtime, writer)

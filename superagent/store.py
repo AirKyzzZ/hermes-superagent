@@ -322,13 +322,19 @@ class Store:
         return [row["ticket_id"] for row in rows]
 
     def create_assignment(
-        self, ticket_id: str, max_running: int = 0, queued_text: str = "", *, restart: bool = False
+        self,
+        ticket_id: str,
+        max_running: int = 0,
+        queued_text: str = "",
+        *,
+        restart: bool = False,
+        held_text: str = "",
     ) -> tuple[Assignment, str] | None:
         with self._connect() as connection:
             status = connection.execute("SELECT status FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
             if status is None or status["status"] != TicketStatus.OPEN.value:
                 return None
-            if not _claim_slot(connection, ticket_id, max_running, queued_text, restart=restart):
+            if not _claim_slot(connection, ticket_id, max_running, queued_text, restart=restart, held_text=held_text):
                 return None
             return _insert_assignment(connection, ticket_id)
 
@@ -820,10 +826,19 @@ class Store:
 
 
 def _claim_slot(
-    connection: sqlite3.Connection, ticket_id: str, max_running: int, queued_text: str, *, restart: bool = False
+    connection: sqlite3.Connection,
+    ticket_id: str,
+    max_running: int,
+    queued_text: str,
+    *,
+    restart: bool = False,
+    held_text: str = "",
 ) -> bool:
+    ticket = connection.execute("SELECT channel, queued_at FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
+    if held_text and _never_started(connection, ticket_id):
+        _wait_in_queue(connection, ticket_id, ticket, held_text)
+        return False
     if max_running > 0:
-        ticket = connection.execute("SELECT channel, queued_at FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
         others = connection.execute(
             "SELECT COUNT(*) AS n FROM assignments WHERE status = ? AND ticket_id != ?",
             (AssignmentStatus.RUNNING.value, ticket_id),
@@ -834,13 +849,21 @@ def _claim_slot(
             (TicketStatus.OPEN.value, ticket_id, ticket["queued_at"], ticket["queued_at"]),
         ).fetchone()["n"]
         if others >= max_running or (ahead and not restart):
-            if ticket["queued_at"] is None:
-                connection.execute("UPDATE tickets SET queued_at = ? WHERE id = ?", (time.time(), ticket_id))
-                if queued_text:
-                    _queue(connection, ticket_id, ticket["channel"], queued_text)
+            _wait_in_queue(connection, ticket_id, ticket, queued_text)
             return False
     connection.execute("UPDATE tickets SET queued_at = NULL WHERE id = ?", (ticket_id,))
     return True
+
+
+def _never_started(connection: sqlite3.Connection, ticket_id: str) -> bool:
+    return connection.execute("SELECT 1 FROM assignments WHERE ticket_id = ?", (ticket_id,)).fetchone() is None
+
+
+def _wait_in_queue(connection: sqlite3.Connection, ticket_id: str, ticket: sqlite3.Row, text: str) -> None:
+    if ticket["queued_at"] is None:
+        connection.execute("UPDATE tickets SET queued_at = ? WHERE id = ?", (time.time(), ticket_id))
+        if text:
+            _queue(connection, ticket_id, ticket["channel"], text)
 
 
 def _insert_assignment(connection: sqlite3.Connection, ticket_id: str) -> tuple[Assignment, str]:

@@ -398,6 +398,8 @@ The rendered prompt becomes the goal, the comment's author is checked against `a
 | `[worker] argv` | required for workers | Command for one worker, must reference `{brief}` |
 | `[worker] allow_same_user` | `false` | Allows host tools in a worker with no sandbox |
 | `[worker] max_running` | `0`, no cap | How many workers run at once. A task past the cap waits in a queue, says so once on its channel, and starts on the first tick after a worker finishes, oldest first. New work waits behind tasks already queued, and nothing starts from the queue without the tick. A restarted worker keeps its own slot, and a waiting task is never treated as stuck |
+| `[worker] quota_floor` | `0`, no floor | The Claude quota left, in percent, under which new work waits. It reads the `claude` reading of the `codexbar` connector and counts its tightest window, so `20` holds new tasks once any window is past 80% used. A held task waits in the same queue as `max_running`, says so once, and starts oldest first on the first tick after a reading is back above the floor. Restarts and answers to a waiting task still go through. No reading, or one older than twice the connector's `every` and at least 15 minutes, holds nothing, and `doctor` says so. The brief lists what's held |
+| `[worker] quota_source` | the only `codexbar` connector | Which `codexbar` connector the floor reads, needed when there are several |
 | `[worker] on_behalf_of` | the sender's id | The name the router says it relays for, in its prompt and at the top of every worker brief, such as `Sam` |
 | `[outbound] argv` | none | Delivery command using `{channel}` and `{text}`. Without it nothing is sent, and messages are still marked sent. A failed send fails every tick until it gets through. Retries back off up to 30 minutes and never give up, and `superagent outbox` lists what's waiting with what the command last printed, or drops a message for good. Messages over 1900 characters go out in numbered parts |
 | `[digest] channel` | none | Where `superagent digest --send` and the daily digest blueprint deliver |
@@ -545,6 +547,7 @@ If the gate itself fails, the message is dropped and logged, so a person gets si
 - [x] Any calendar shared as an ICS link, without repeating events yet
 - [x] Worker briefs written from the ledger's context, challenged and linted
 - [x] Nudging sessions stopped by API errors or rate limits, off by default
+- [x] A quota gate: new work waits while CodexBar reports the Claude quota under a floor
 - [ ] Claude Code workers on tmux and cmux over ssh
 
 What's next, and the connectors that need someone, are in [ROADMAP.md](ROADMAP.md).
