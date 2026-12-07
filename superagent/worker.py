@@ -212,11 +212,13 @@ class SubprocessBackend:
         workdir_root: Path,
         extra_env: Mapping[str, str] | None = None,
         on_behalf_of: str = "",
+        env_names: Sequence[str] = (),
     ) -> None:
         self.argv = list(argv)
         self.workdir_root = workdir_root
         self.extra_env = dict(extra_env or {})
         self.on_behalf_of = on_behalf_of
+        self.env_names = tuple(env_names)
 
     def start(self, ticket: Ticket, assignment: Assignment, token: str, context: str = "") -> int:
         if not self.argv:
@@ -228,7 +230,7 @@ class SubprocessBackend:
             render_brief(ticket, context, attempt=assignment.attempt, on_behalf_of=self.on_behalf_of), encoding="utf-8"
         )
         write_identity(workdir, ticket.id, assignment.id, token, assignment.attempt)
-        env = {name: os.environ[name] for name in _INHERITED_ENV if name in os.environ}
+        env = {name: os.environ[name] for name in (*_INHERITED_ENV, *self.env_names) if name in os.environ}
         env.update(self.extra_env)
         values = {"brief": str(brief), "ticket": ticket.id, "workdir": str(workdir)}
         argv = [_PLACEHOLDER.sub(lambda match: values[match.group(1)], part) for part in self.argv]

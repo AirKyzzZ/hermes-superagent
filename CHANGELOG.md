@@ -6,6 +6,7 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 
 ### Added
 
+- `[worker] env` lists variables passed through to workers, such as `ANTHROPIC_API_KEY` for a Claude Code worker. Before, a worker only ever got a fixed set, so an API key had to be replaced by a login.
 - Claude Code can be the worker: [a tested `[worker]` block](docs/claude-code-worker.md) runs `claude -p` on the brief without your user settings, with only edits in its directory and `superagent report` allowed, and its reports reach the ticket and relay like a Hermes worker's. `[worker] argv` also takes `{ticket}` and `{workdir}`, and an unknown placeholder is refused when the config loads.
 - The connector guide has a Taskwarrior block, a `command` connector over `task export` that keeps waiting tasks on the list and closes a task once Taskwarrior says it's completed or deleted.
 - The panel can act: answer a parked worker, cancel a task, accept a held-back snapshot or snooze an overdue item until tomorrow, with the same token as the page. An answer reaches the worker like a message in its thread and resumes it. `superagent panel --read-only` hides the buttons and refuses every action.

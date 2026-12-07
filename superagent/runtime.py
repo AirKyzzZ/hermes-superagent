@@ -67,7 +67,9 @@ def open_runtime(home: Path, cli: str = "superagent") -> Runtime:
     config = load_config(home)
     db_path = home / DB_FILENAME
     command = command_for(cli, home)
-    backend = SubprocessBackend(config.worker_argv, home / WORKDIRS_DIRNAME, on_behalf_of=config.on_behalf_of)
+    backend = SubprocessBackend(
+        config.worker_argv, home / WORKDIRS_DIRNAME, on_behalf_of=config.on_behalf_of, env_names=config.worker_env
+    )
     connectors = {spec.name: _with_command(build_connector(spec), command) for spec in config.connectors}
     ledger = Ledger(db_path)
     router = Router(Store(db_path), config.rules, backend, config.max_running, _quota_gate(config, ledger))
