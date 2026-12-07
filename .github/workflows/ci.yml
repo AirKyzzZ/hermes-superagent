@@ -36,6 +36,7 @@ jobs:
           - { version: "0.22.7", pin: b200f5bc60e31588ba2cb60e288029c4a54ba5fa }
           - { version: "0.23.0", pin: 2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19 }
           - { version: "0.23.2", pin: ae2a81ccc00e9b7c06301523e5bb09608397149c }
+          - { version: "0.23.6", pin: a6d60eda2aa6d0bf59189a79647ca8e35600a141 }
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -72,6 +73,7 @@ jobs:
           - { version: "0.22.7", pin: b200f5bc60e31588ba2cb60e288029c4a54ba5fa }
           - { version: "0.23.0", pin: 2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19 }
           - { version: "0.23.2", pin: ae2a81ccc00e9b7c06301523e5bb09608397149c }
+          - { version: "0.23.6", pin: a6d60eda2aa6d0bf59189a79647ca8e35600a141 }
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
