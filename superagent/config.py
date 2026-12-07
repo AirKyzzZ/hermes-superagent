@@ -17,6 +17,7 @@ from .watchdog import WatchdogPolicy
 from .worker import ARGV_PLACEHOLDERS
 
 CONFIG_FILENAME = "superagent.toml"
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 DB_FILENAME = "superagent.db"
 WORKDIRS_DIRNAME = "workers"
 LAST_GOOD_FILENAME = ".superagent.last-good.toml"
@@ -39,7 +40,7 @@ _KNOWN_KEYS = {
     },
     "sources": {"policy", "allow", "bots", "pass_strangers", "notify", "via_router"},
     "semantic": {"name", "text", "mode"},
-    "worker": {"argv", "allow_same_user", "max_running", "on_behalf_of", "quota_floor", "quota_source"},
+    "worker": {"argv", "allow_same_user", "env", "max_running", "on_behalf_of", "quota_floor", "quota_source"},
     "outbound": {"argv"},
     "digest": {"channel"},
     "channels": {"alerts", "brief", "briefs"},
@@ -59,6 +60,7 @@ class Config:
     allow_same_user: bool = False
     max_running: int = 0
     on_behalf_of: str = ""
+    worker_env: tuple[str, ...] = ()
     quota_floor: float = 0.0
     quota_source: str = ""
     problem: str = ""
@@ -125,6 +127,11 @@ def parse_config(raw: str) -> Config:
     on_behalf_of = _table(data, "worker").get("on_behalf_of", "")
     if not isinstance(on_behalf_of, str) or len(on_behalf_of) > 80 or not on_behalf_of.isprintable():
         raise ConfigError('[worker] on_behalf_of must be a short name on one line, such as "Sam"')
+    worker_env = _table(data, "worker").get("env", [])
+    if not isinstance(worker_env, list) or not all(
+        isinstance(name, str) and _ENV_NAME.fullmatch(name) for name in worker_env
+    ):
+        raise ConfigError('[worker] env must be a list of variable names, such as ["ANTHROPIC_API_KEY"]')
     quota_floor = _table(data, "worker").get("quota_floor", 0)
     if isinstance(quota_floor, bool) or not isinstance(quota_floor, (int, float)) or not 0 <= quota_floor <= 100:
         raise ConfigError("[worker] quota_floor must be a percent from 0 to 100, 0 for no floor")
@@ -181,6 +188,7 @@ def parse_config(raw: str) -> Config:
         allow_same_user,
         max_running=max_running,
         on_behalf_of=on_behalf_of,
+        worker_env=tuple(worker_env),
         quota_floor=quota_floor,
         quota_source=quota_source,
         digest_channel=digest_channel,

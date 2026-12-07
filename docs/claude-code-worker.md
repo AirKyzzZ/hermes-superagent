@@ -45,7 +45,7 @@ The recipe can edit only its own directory and run no command but the report and
 
 ## Limits
 
-- Workers get a fixed environment: `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`, `HERMES_HOME` and `VIRTUAL_ENV`. `ANTHROPIC_API_KEY` isn't passed, so log in once with `claude` as the user that runs the tick.
+- Workers get a fixed environment: `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`, `HERMES_HOME` and `VIRTUAL_ENV`. Log in once with `claude` as the user that runs the tick, or add `env = ["ANTHROPIC_API_KEY"]` under `[worker]` to pass the key through.
 - The watchdog sees reports only. A Claude Code worker sends no tool activity, so the repeated tool call check doesn't apply, and silence past `[watchdog] stall_after_seconds`, 15 minutes by default, counts as stuck. A nudge reaches it in the output of its next report.
 - The plugin's guard against `terminal` and file tools on a worker with no sandbox is Hermes only. A Claude Code worker runs as your user with whatever its flags allow.
 - There's no turn or spend cap by default. Add `"--max-turns", "50"` or `"--max-budget-usd", "5"` before `--allowedTools` if you want one.
