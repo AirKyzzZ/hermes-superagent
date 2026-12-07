@@ -312,7 +312,7 @@ def _held_by_quota(runtime: Runtime, moment: float) -> Held | None:
     remaining = gate.holding(moment) if gate is not None else None
     if gate is None or remaining is None:
         return None
-    tasks = tuple(task_label(ticket.id, ticket.goal) for ticket in runtime.store.queued_tickets())
+    tasks = tuple(task_label(ticket.id, ticket.goal) for ticket in runtime.store.queued_tickets(never_started=True))
     return Held(remaining, gate.floor, tasks)
 
 

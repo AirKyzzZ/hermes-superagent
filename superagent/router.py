@@ -268,8 +268,11 @@ class Router:
 
     def start_queued(self) -> list[Assignment]:
         started = []
+        holding = self.quota is not None and self.quota.holding() is not None
         for ticket in self.store.queued_tickets():
             assignment = self.start_worker(ticket)
+            if assignment is None and holding:
+                continue
             if assignment is None:
                 break
             started.append(assignment)
@@ -332,7 +335,9 @@ class Router:
         return Disposition(Outcome.PASSED_THROUGH, "thread has a live subscriber", tuple(subscribers))
 
     def _resume_if_waiting(self, ticket: Ticket) -> None:
-        resumed = self.store.resume_waiting_ticket(ticket.id, self.max_running, self._queued_text(ticket))
+        resumed = self.store.resume_waiting_ticket(
+            ticket.id, self.max_running, self._queued_text(ticket), held_text=self._held_text(ticket)
+        )
         if resumed is not None:
             self._launch(ticket, *resumed)
 

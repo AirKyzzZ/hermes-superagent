@@ -226,3 +226,41 @@ def test_doctor_is_quiet_about_the_quota_without_a_floor(tmp_path: Path) -> None
     home.mkdir()
     (home / CONFIG_FILENAME).write_text(CODEXBAR, encoding="utf-8")
     assert "quota floor" not in [check.name for check in diagnose(home, poll=False)]
+
+
+@pytest.fixture
+def capped(store: Store, rules: Rules, backend: FakeBackend, ledger: Ledger) -> Router:
+    return Router(store, rules, backend, max_running=1, quota=QuotaGate(ledger, SPEC, 20.0))
+
+
+def park(router: Router, backend: FakeBackend, trigger_id: str) -> str:
+    assignment = router.store.running_assignments()[0]
+    router.store.add_report(assignment.id, backend.started[-1][2], ReportState.BLOCKED, "two ways", "A or B?")
+    return ticket_of(router, trigger_id)
+
+
+def test_an_answer_does_not_wait_behind_held_tasks(capped: Router, backend: FakeBackend, ledger: Ledger) -> None:
+    capped.ingest(request(1))
+    parked = park(capped, backend, "t1")
+    read(ledger, 95)
+    capped.ingest(request(2))
+    capped.answer(parked, "use A", "alice")
+    assert [entry[0] for entry in backend.started] == [parked, parked]
+
+
+def test_a_queued_answer_starts_past_held_tasks_once_a_slot_frees(
+    capped: Router, backend: FakeBackend, ledger: Ledger
+) -> None:
+    capped.ingest(request(1))
+    parked = park(capped, backend, "t1")
+    capped.ingest(request(2))
+    running = ticket_of(capped, "t2")
+    read(ledger, 95)
+    capped.ingest(request(3))
+    capped.answer(parked, "use A", "alice")
+    assert [entry[0] for entry in backend.started] == [parked, running]
+    assignment = capped.store.running_assignments()[0]
+    capped.store.add_report(assignment.id, backend.started[-1][2], ReportState.READY, "done")
+    check_once(capped)
+    assert [entry[0] for entry in backend.started] == [parked, running, parked]
+    assert [ticket.id for ticket in capped.store.queued_tickets()] == [ticket_of(capped, "t3")]
