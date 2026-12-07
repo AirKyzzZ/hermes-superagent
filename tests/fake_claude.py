@@ -16,8 +16,8 @@ args = sys.argv[1:]
 if len(args) < 2 or args[0] != "-p":
     fail(f"expected -p and a prompt first, got {args}")
 prompt, options = args[1], args[2:]
-if options[:2] != ["--permission-mode", "dontAsk"]:
-    fail(f"expected --permission-mode dontAsk, got {options}")
+if options[:4] != ["--permission-mode", "dontAsk", "--setting-sources", "project"]:
+    fail(f"expected --permission-mode dontAsk --setting-sources project, got {options}")
 if "--allowedTools" not in options:
     fail("no --allowedTools")
 allowed = options[options.index("--allowedTools") + 1 :]

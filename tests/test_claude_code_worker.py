@@ -70,12 +70,26 @@ def test_argv_gets_the_ticket_and_the_absolute_workdir(tmp_path: Path, monkeypat
 def test_the_recipe_parses() -> None:
     argv = parse_config(recipe()).worker_argv
     assert argv[:2] == ("claude", "-p")
+    assert argv[3:] == (
+        "--permission-mode",
+        "dontAsk",
+        "--setting-sources",
+        "project",
+        "--allowedTools",
+        "Edit(./**)",
+        "Bash(superagent report *)",
+    )
     assert tomllib.loads(recipe())["worker"]["argv"] == list(argv)
 
 
 def test_an_unknown_placeholder_is_refused() -> None:
     with pytest.raises(ConfigError, match=r"unknown placeholders \['channel'\]"):
         parse_config('[worker]\nargv = ["claude", "-p", "Read {brief}", "{channel}"]\n')
+
+
+def test_a_shell_variable_is_not_a_placeholder() -> None:
+    argv = ["sh", "-c", "cd ${HOME} && worker {brief}"]
+    assert parse_config(f"[worker]\nargv = {json.dumps(argv)}\n").worker_argv == tuple(argv)
 
 
 def test_claude_code_reads_the_brief_and_its_report_lands_on_the_ticket(

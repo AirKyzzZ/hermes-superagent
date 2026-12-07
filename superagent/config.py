@@ -110,7 +110,7 @@ def parse_config(raw: str) -> Config:
         raise ConfigError("[worker] argv is required: the command that runs one worker")
     if worker_argv and "{brief}" not in " ".join(worker_argv):
         raise ConfigError("[worker] argv must reference {brief}: the file holding the task")
-    if unknown := sorted(set(re.findall(r"\{(\w+)\}", " ".join(worker_argv))) - set(ARGV_PLACEHOLDERS)):
+    if unknown := sorted(set(re.findall(r"(?<!\$)\{(\w+)\}", " ".join(worker_argv))) - set(ARGV_PLACEHOLDERS)):
         raise ConfigError(f"[worker] argv has unknown placeholders {unknown}: use {{brief}}, {{ticket}} or {{workdir}}")
     send_argv = _argv(data, "outbound")
     policy = _watchdog(_table(data, "watchdog"))
