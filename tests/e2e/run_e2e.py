@@ -93,6 +93,7 @@ def configure_worker(
         "api_key": "not-a-real-key",
     }
     config.setdefault("tools", {})["tool_search"] = {"enabled": tool_search}
+    config.setdefault("security", {})["allow_lazy_installs"] = False
     if role is not None:
         plugins = config.setdefault("plugins", {})
         plugins.setdefault("entries", {})["hermes-superagent"] = {"settings": {"role": role, "home": str(home)}}
@@ -316,6 +317,7 @@ def stage_router(work: Path, log: Path) -> None:
     }
     listener = {
         "gateway": {"multiplex_profiles": True},
+        "security": {"allow_lazy_installs": False},
         "platforms": {
             "webhook": {"enabled": True, "extra": {"host": "127.0.0.1", "port": WEBHOOK_PORT, "routes": routes}}
         },
@@ -561,6 +563,7 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
     hermes_home = Path(os.environ["HERMES_HOME"])
+    (hermes_home / "config.yaml").write_text(yaml.safe_dump({"security": {"allow_lazy_installs": False}}))
     guarded_home = work / "guarded"
     open_home = work / "open"
     write_home(guarded_home, allow_same_user=False)
