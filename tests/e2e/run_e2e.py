@@ -67,7 +67,7 @@ def create_profile(hermes_home: Path, name: str) -> Path:
     target = profile / "plugins" / "hermes-superagent"
     shutil.copytree(REPO, target, ignore=shutil.ignore_patterns(".git", "__pycache__", "assets", ".venv"))
     enabled = hermes("-p", name, "plugins", "enable", "hermes-superagent")
-    print(f"plugins enable {name}:", enabled.returncode, enabled.stderr[-300:], flush=True)
+    check(f"{name}: the plugin is enabled", enabled.returncode == 0, enabled.stderr[-300:])
     return profile
 
 
@@ -559,6 +559,7 @@ def main() -> int:
     args = parser.parse_args()
     work: Path = args.work
     work.mkdir(parents=True, exist_ok=True)
+    os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
     hermes_home = Path(os.environ["HERMES_HOME"])
     guarded_home = work / "guarded"
     open_home = work / "open"
