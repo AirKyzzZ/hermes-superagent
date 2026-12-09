@@ -41,24 +41,27 @@ ISSUES = [
 def linear(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     state = tmp_path / "issues.json"
     state.write_text(json.dumps(ISSUES), encoding="utf-8")
+    (tmp_path / "auth").write_text("Authorization: test-key\n", encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     wrapper = bin_dir / "curl"
     wrapper.write_text(f'#!/bin/sh\nexec {sys.executable} {FAKE_CURL} {state} "$@"\n', encoding="utf-8")
     wrapper.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("LINEAR_API_KEY", "test-key")
     return state
 
 
-def guide_spec(**changes: object) -> ConnectorSpec:
+def guide_spec(tmp_path: Path, **changes: object) -> ConnectorSpec:
     assert BLOCK
     [body] = tomllib.loads(BLOCK.group(1))["connectors"].values()
+    auth = f"@{tmp_path / 'auth'}"
+    for key in ("argv", "confirm_argv"):
+        body[key] = [auth if part == "@/home/you/.config/linear/auth" else part for part in body[key]]
     return parse_specs({"linear": {**body, "every": "0s", **changes}})[0]
 
 
-def test_every_open_assigned_issue_is_an_item_titled_with_its_identifier(linear: Path) -> None:
-    poll = build_connector(guide_spec()).poll("")
+def test_every_open_assigned_issue_is_an_item_titled_with_its_identifier(tmp_path: Path, linear: Path) -> None:
+    poll = build_connector(guide_spec(tmp_path)).poll("")
     assert poll.complete and poll.problems == ()
     assert sorted(item.title for item in poll.items) == [
         "ENG-1 Fix the login redirect",
@@ -72,7 +75,7 @@ def test_every_open_assigned_issue_is_an_item_titled_with_its_identifier(linear:
 
 
 def test_an_issue_closes_only_once_linear_says_completed_or_canceled(tmp_path: Path, linear: Path) -> None:
-    spec = guide_spec()
+    spec = guide_spec(tmp_path)
     ledger, connector = Ledger(tmp_path / "s.db"), build_connector(spec)
     poll_sources(ledger, [spec], {spec.name: connector}, 300)
     closed = [issue(1, "Fix the login redirect", "completed"), issue(2, "Write the release notes", "canceled")]
@@ -86,10 +89,14 @@ def test_an_issue_closes_only_once_linear_says_completed_or_canceled(tmp_path: P
     assert connector.confirm(str(ISSUES[2]["id"])) == Upstream.UNKNOWN
 
 
-def test_the_key_only_comes_from_the_environment(linear: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LINEAR_API_KEY")
+def test_a_wrong_key_fails_the_poll(tmp_path: Path, linear: Path) -> None:
+    (tmp_path / "auth").write_text("Authorization: stale-key\n", encoding="utf-8")
     with pytest.raises(ConnectorError):
-        build_connector(guide_spec()).poll("")
+        build_connector(guide_spec(tmp_path)).poll("")
+
+
+def test_the_key_never_appears_in_either_command() -> None:
+    assert BLOCK and "lin_api" not in BLOCK.group(1) and "$" not in BLOCK.group(1)
 
 
 def test_confirm_item_that_is_missing_or_null_leaves_the_item_open(tmp_path: Path) -> None:
@@ -111,6 +118,6 @@ def test_confirm_item_that_is_missing_or_null_leaves_the_item_open(tmp_path: Pat
         assert build_connector(spec).confirm("abc") == Upstream.UNKNOWN
 
 
-def test_confirm_item_needs_confirm_argv() -> None:
+def test_confirm_item_needs_confirm_argv(tmp_path: Path) -> None:
     with pytest.raises(ConnectorConfigError, match="confirm_item"):
-        build_connector(guide_spec(confirm_argv=[], confirm_item="data.issue"))
+        build_connector(guide_spec(tmp_path, confirm_argv=[], confirm_item="data.issue"))

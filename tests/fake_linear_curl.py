@@ -4,7 +4,11 @@ import sys
 
 issues = json.loads(open(sys.argv[1]).read())
 args = sys.argv[2:]
-headers = [args[i + 1] for i, arg in enumerate(args) if arg == "-H"]
+headers: list[str] = []
+for i, arg in enumerate(args):
+    if arg == "-H":
+        value = args[i + 1]
+        headers += open(value[1:]).read().splitlines() if value.startswith("@") else [value]
 payload = json.loads(args[args.index("-d") + 1])
 if "https://api.linear.app/graphql" not in args or "Authorization: test-key" not in headers:
     sys.stderr.write("curl: (22) The requested URL returned error: 401\n")
