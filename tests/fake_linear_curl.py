@@ -15,6 +15,9 @@ if asked:
     found = [issue for issue in issues if issue["id"] == asked.group(1)]
     if found:
         print(json.dumps({"data": {"issue": {"state": found[0]["state"]}}}))
+    elif "-f" in args or "-fsS" in args:
+        sys.stderr.write("curl: (22) The requested URL returned error: 400\n")
+        sys.exit(22)
     else:
         print(json.dumps({"data": None, "errors": [{"message": "Entity not found: Issue"}]}))
 elif 'assignedIssues(first: 250, filter: { state: { type: { nin: ["completed", "canceled"] } } })' in query:

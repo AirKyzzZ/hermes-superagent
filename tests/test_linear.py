@@ -83,6 +83,7 @@ def test_an_issue_closes_only_once_linear_says_completed_or_canceled(tmp_path: P
     assert states["ENG-2"] == (ItemState.DONE, True)
     assert states["ENG-3"] == (ItemState.NEW, True)
     assert states["ENG-5"] == (ItemState.NEW, False)
+    assert connector.confirm(str(ISSUES[2]["id"])) == Upstream.UNKNOWN
 
 
 def test_the_key_only_comes_from_the_environment(linear: Path, monkeypatch: pytest.MonkeyPatch) -> None:
