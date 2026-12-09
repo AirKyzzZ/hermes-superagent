@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from superagent.connectors import ConnectorConfigError, ConnectorError, ConnectorSpec, build_connector, parse_specs
+from superagent.ledger import ItemState, Ledger, Upstream
+from superagent.polling import poll_sources
+
+FAKE_CURL = Path(__file__).with_name("fake_linear_curl.py")
+GUIDE = (Path(__file__).parents[1] / "docs" / "connectors.md").read_text(encoding="utf-8")
+BLOCK = re.search(r"## Linear\n.*?```toml\n(.*?)```", GUIDE, re.S)
+
+
+def issue(number: int, title: str, state: str) -> dict[str, object]:
+    return {
+        "id": f"9f1c2d3e-0000-4000-8000-{number:012d}",
+        "identifier": f"ENG-{number}",
+        "title": title,
+        "url": f"https://linear.app/acme/issue/ENG-{number}",
+        "state": {"type": state},
+    }
+
+
+ISSUES = [
+    issue(1, "Fix the login redirect", "started"),
+    issue(2, "Write the release notes", "unstarted"),
+    issue(3, "Triage the crash report", "triage"),
+    issue(4, "Old spike", "completed"),
+    issue(5, "Rename the bucket", "backlog"),
+]
+
+
+@pytest.fixture
+def linear(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    state = tmp_path / "issues.json"
+    state.write_text(json.dumps(ISSUES), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    wrapper = bin_dir / "curl"
+    wrapper.write_text(f'#!/bin/sh\nexec {sys.executable} {FAKE_CURL} {state} "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("LINEAR_API_KEY", "test-key")
+    return state
+
+
+def guide_spec(**changes: object) -> ConnectorSpec:
+    assert BLOCK
+    [body] = tomllib.loads(BLOCK.group(1))["connectors"].values()
+    return parse_specs({"linear": {**body, "every": "0s", **changes}})[0]
+
+
+def test_every_open_assigned_issue_is_an_item_titled_with_its_identifier(linear: Path) -> None:
+    poll = build_connector(guide_spec()).poll("")
+    assert poll.complete and poll.problems == ()
+    assert sorted(item.title for item in poll.items) == [
+        "ENG-1 Fix the login redirect",
+        "ENG-2 Write the release notes",
+        "ENG-3 Triage the crash report",
+        "ENG-5 Rename the bucket",
+    ]
+    first = next(item for item in poll.items if item.title.startswith("ENG-1 "))
+    assert first.external_id == ISSUES[0]["id"]
+    assert first.url == "https://linear.app/acme/issue/ENG-1"
+
+
+def test_an_issue_closes_only_once_linear_says_completed_or_canceled(tmp_path: Path, linear: Path) -> None:
+    spec = guide_spec()
+    ledger, connector = Ledger(tmp_path / "s.db"), build_connector(spec)
+    poll_sources(ledger, [spec], {spec.name: connector}, 300)
+    closed = [issue(1, "Fix the login redirect", "completed"), issue(2, "Write the release notes", "canceled")]
+    linear.write_text(json.dumps([*closed, *ISSUES[3:]]), encoding="utf-8")
+    poll_sources(ledger, [spec], {spec.name: connector}, 300)
+    states = {item.title.split()[0]: (item.state, item.missing_since is not None) for item in ledger.items()}
+    assert states["ENG-1"] == (ItemState.DONE, True)
+    assert states["ENG-2"] == (ItemState.DONE, True)
+    assert states["ENG-3"] == (ItemState.NEW, True)
+    assert states["ENG-5"] == (ItemState.NEW, False)
+
+
+def test_the_key_only_comes_from_the_environment(linear: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LINEAR_API_KEY")
+    with pytest.raises(ConnectorError):
+        build_connector(guide_spec()).poll("")
+
+
+def test_confirm_item_that_is_missing_or_null_leaves_the_item_open(tmp_path: Path) -> None:
+    script = tmp_path / "answer.py"
+    script.write_text("import sys; print(sys.argv[1])", encoding="utf-8")
+    for answer in ('{"data": null}', '{"data": {"issue": null}}', '{"other": {}}'):
+        spec = parse_specs(
+            {
+                "probe": {
+                    "type": "command",
+                    "every": "0s",
+                    "argv": [sys.executable, "-c", "print('[]')"],
+                    "fields": {"id": "id", "title": "title", "status": "state.type"},
+                    "confirm_argv": [sys.executable, str(script), answer, "{id}"],
+                    "confirm_item": "data.issue",
+                }
+            }
+        )[0]
+        assert build_connector(spec).confirm("abc") == Upstream.UNKNOWN
+
+
+def test_confirm_item_needs_confirm_argv() -> None:
+    with pytest.raises(ConnectorConfigError, match="confirm_item"):
+        build_connector(guide_spec(confirm_argv=[], confirm_item="data.issue"))
