@@ -15,6 +15,7 @@ KEYS = frozenset(
     {
         "argv",
         "confirm_argv",
+        "confirm_item",
         "items",
         "fields",
         "complete",
@@ -39,6 +40,7 @@ _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/#@+=-]*")
 class CommandConnector:
     argv: tuple[str, ...]
     confirm_argv: tuple[str, ...]
+    confirm_path: str
     items_path: str
     fields: Mapping[str, str]
     complete: bool
@@ -93,6 +95,10 @@ class CommandConnector:
         if not _SAFE_ID.fullmatch(external_id):
             raise ConnectorError(f"refusing to pass the id {external_id[:80]!r} to a command")
         output = self._run([part.replace("{id}", external_id) for part in self.confirm_argv])
+        if self.confirm_path:
+            output = _lookup(output, self.confirm_path)
+            if output is _MISSING or output is None:
+                return Upstream.UNKNOWN
         status = _render(output, self.fields["status"], seen=set(), name="status")
         if status is None:
             return Upstream.UNKNOWN
@@ -133,13 +139,15 @@ def build(spec: ConnectorSpec) -> CommandConnector:
     limit = settings.get("limit", 0)
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
         raise ConnectorConfigError(f"{where} limit must be a whole number")
-    paths = {name: settings.get(name, "") for name in ("items", "total")}
+    paths = {name: settings.get(name, "") for name in ("items", "total", "confirm_item")}
     if not all(isinstance(path, str) for path in paths.values()):
-        raise ConnectorConfigError(f"{where} items and total must be dotted paths")
+        raise ConnectorConfigError(f"{where} items, total and confirm_item must be dotted paths")
     argv = _strings(settings.get("argv"), f"{where} argv", required=True)
     confirm_argv = _strings(settings.get("confirm_argv", []), f"{where} confirm_argv", required=False)
     if confirm_argv and ("{id}" not in " ".join(confirm_argv) or "status" not in fields):
         raise ConnectorConfigError(f"{where} confirm_argv needs an {{id}} placeholder and a status field to read")
+    if paths["confirm_item"] and not confirm_argv:
+        raise ConnectorConfigError(f"{where} confirm_item only applies with confirm_argv")
     uses_cursor = any(placeholder in part for part in argv for placeholder in _CURSOR_PLACEHOLDERS)
     if complete and uses_cursor:
         raise ConnectorConfigError(f"{where} a complete source returns everything, so it can't use {{since}}")
@@ -151,6 +159,7 @@ def build(spec: ConnectorSpec) -> CommandConnector:
     return CommandConnector(
         argv=argv,
         confirm_argv=confirm_argv,
+        confirm_path=str(paths["confirm_item"]),
         items_path=str(paths["items"]),
         fields=dict(fields),
         complete=complete,

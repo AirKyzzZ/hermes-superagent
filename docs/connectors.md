@@ -14,6 +14,7 @@ hermes superagent --home ~/superagent doctor
 | [GitLab](#gitlab) | `gitlab` | `glab` logged in | an assigned issue or merge request, a review request, a pending todo | tracked |
 | [Todoist](#todoist) | `todoist` | `td` logged in | an active task | tracked |
 | [Taskwarrior](#taskwarrior) | `command` | `task` | a pending task | tracked |
+| [Linear](#linear) | `command` | `curl` and a Linear API key in a file | an open issue assigned to you | tracked |
 | [Markdown](#markdown) | `markdown` | Markdown files, such as an Obsidian vault or a `TODO.md` | an open `- [ ]` task | tracked |
 | [Gmail](#gmail) | `gmail` | `gog` logged in | an inbox thread, closed once it's archived or trashed | tracked |
 | [WhatsApp](#whatsapp) | `whatsapp` | `wacli` linked and syncing | a chat with a listed contact whose last message isn't yours | tracked |
@@ -28,7 +29,7 @@ A tracked item stays open until its source confirms it closed or you close it wi
 
 Connectors only read. The one exception is `relaunch = true` on `agents`, off by default, which types `continue` into a stopped session.
 
-Gmail, WhatsApp and Google Calendar were built from each tool's source with synthetic test data and haven't run against a real account yet. Read what `doctor` says the first time you turn one on.
+Gmail, WhatsApp and Google Calendar were built from each tool's source, and Linear from its API docs, with synthetic test data, and haven't run against a real account yet. Read what `doctor` says the first time you turn one on.
 
 Every setting is in the [configuration table](../README.md#configuration).
 
@@ -69,6 +70,31 @@ fields = { id = "uuid", title = "description", status = "status" }
 confirm_argv = ["task", "rc.json.array=off", "{id}", "export"]
 closed = ["completed", "deleted"]
 env = ["TASKRC", "TASKDATA"]
+```
+
+## Linear
+
+A `command` block over Linear's GraphQL API with `curl`, no new code. Make a personal API key in Linear's settings, then keep it in a file only you can read:
+
+```bash
+mkdir -p ~/.config/linear && install -m 600 /dev/null ~/.config/linear/auth
+```
+
+Put one line in it, `Authorization: ` followed by the key. `curl` reads the header from that file, so the key never shows in a command line that `ps` can see. Write the file's full path in both commands, since `curl` doesn't expand `~`.
+
+An issue counts while its state isn't completed or canceled, and the title starts with its identifier, such as `ENG-42`. An issue that leaves the list is looked up by its id, and `confirm_item` points at the issue inside GraphQL's `data` envelope, so it only closes once Linear says it's completed or canceled. An issue you can no longer see stays open for you to close, which is why that lookup has no `-f`: Linear may answer it with an error status. `limit` matches `first: 250`, so a cut list fails instead of closing what didn't fit.
+
+```toml
+[connectors.linear]
+type = "command"
+every = "10m"
+argv = ["curl", "-fsS", "https://api.linear.app/graphql", "-H", "@/home/you/.config/linear/auth", "-H", "Content-Type: application/json", "-d", '{"query": "{ viewer { assignedIssues(first: 250, filter: { state: { type: { nin: [\"completed\", \"canceled\"] } } }) { nodes { id identifier title url state { type } } } } }"}']
+items = "data.viewer.assignedIssues.nodes"
+limit = 250
+fields = { id = "id", title = "{identifier} {title}", url = "url", status = "state.type" }
+confirm_argv = ["curl", "-sS", "https://api.linear.app/graphql", "-H", "@/home/you/.config/linear/auth", "-H", "Content-Type: application/json", "-d", '{"query": "{ issue(id: \"{id}\") { state { type } } }"}']
+confirm_item = "data.issue"
+closed = ["completed", "canceled"]
 ```
 
 ## Markdown
@@ -186,7 +212,7 @@ curl = ["ssh", "mac", "curl"]
 
 ## Anything that prints JSON
 
-A `command` block needs no code. `items` is the dotted path to the list, and `fields` maps `id` and `title` to paths or `{path}` templates. Set `total` or `limit`, or a cut list reads as complete. With `confirm_argv`, an item that leaves the list is looked up, and only a closed one is closed.
+A `command` block needs no code. `items` is the dotted path to the list, and `fields` maps `id` and `title` to paths or `{path}` templates. Set `total` or `limit`, or a cut list reads as complete. With `confirm_argv`, an item that leaves the list is looked up, and only a closed one is closed. When the answer wraps the item, such as GraphQL's `data`, `confirm_item` is the dotted path to it.
 
 ```toml
 [connectors.notes]
