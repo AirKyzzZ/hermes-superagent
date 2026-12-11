@@ -18,8 +18,8 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ matrix.python }}
       - run: uv run --no-project --with-requirements requirements-dev.txt ruff check .
@@ -40,8 +40,8 @@ jobs:
           - { version: "0.23.6", pin: a6d60eda2aa6d0bf59189a79647ca8e35600a141 }
           - { version: "1.0.2", pin: 750c82d8c6ea29fe0d431cd71d4baef86692eb64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.14"
       - name: Install Hermes at the pinned release
@@ -78,8 +78,8 @@ jobs:
           - { version: "0.23.6", pin: a6d60eda2aa6d0bf59189a79647ca8e35600a141 }
           - { version: "1.0.2", pin: 750c82d8c6ea29fe0d431cd71d4baef86692eb64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.14"
       - name: Install Hermes at the pinned release
@@ -92,8 +92,8 @@ jobs:
   packaging:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.14"
       - name: pip and uv install it into clean venvs
