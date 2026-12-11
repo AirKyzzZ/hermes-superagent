@@ -1,6 +1,6 @@
 # Maintainer agent roadmap
 
-The working plan of the agent that maintains this repo between the owner's reviews. It's ranked by what gets a stranger from "found it" to "running it", then by what keeps it running once they do. [ROADMAP.md](ROADMAP.md) stays the public, contributor-facing list. Last reviewed 2026-12-07.
+The working plan of the agent that maintains this repo between the owner's reviews. It's ranked by what gets a stranger from "found it" to "running it", then by what keeps it running once they do. [ROADMAP.md](ROADMAP.md) stays the public, contributor-facing list. Last reviewed 2026-12-11.
 
 ## What the signals say
 
@@ -16,6 +16,7 @@ The working plan of the agent that maintains this repo between the owner's revie
 - **2026-11-17 to 11-22:** merged the markdown connector (#87), stopping a worker's whole process tree (#88, #89), panel actions (#93), unclickable links in relayed text (#99), and the Mac and Windows agents hosts with ssh errors explained (#97). Ranked items 1, 3, 4, 5, 8 and 9 are done.
 - **2026-11-26:** a setup audit asked by the owner. In PRs: a missing hook no longer blocks Claude Code (#101), the hook prints without `--home` (#102), the Windows hook and probe read UTF-8 (#103), the panel quotes what a waiting session asks (#104) and flags a stopped tick (#105), and failed sends say why (#106).
 - **2026-12-02 to 12-07:** merged the setup audit (#101 to #108). Then hints that name `--home` (#109), a Taskwarrior block (#110), one-line CLI errors instead of tracebacks (#111), agents host health in the panel (#112), the ICS connector (#113), the quota gate (#114), Claude Code as the worker (#115), CI on Hermes 0.23.6 (#116) and `[worker] env` (#117). Ranked items 6, 7 and 10 are done.
+- **2026-12-08 to 12-11:** merged running CI by hand (#118), the e2e fix that keeps Hermes from installing its default plugins mid-run, which had failed main twice on 0.23.6 and once a PR on 0.23.2 (#120), and a Linear block with `confirm_item` (#121).
 
 ## Ranked
 
@@ -42,7 +43,7 @@ The working plan of the agent that maintains this repo between the owner's revie
 | Projects as cards, a drawer per project, each worker's conversation | #80 |
 | Saved token, `--allow-host` for `tailscale serve` | #81 |
 | Actions from the panel: answer a blocked worker, cancel, accept a held snapshot, snooze | #93 |
-| A systemd user unit and a screenshot in the README | next |
+| A systemd user unit and a screenshot in the README | #82 |
 | The model-side transcript of a Hermes worker, once Hermes exposes sessions in a stable way | later |
 
 ## Not now
