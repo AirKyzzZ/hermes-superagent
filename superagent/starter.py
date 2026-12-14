@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from shutil import which
@@ -25,6 +26,7 @@ class Choices:
     gitlab: bool = False
     todoist: bool = False
     codexbar: bool = False
+    send_as: str = ""
 
 
 def detect(hermes: str, *, alerts: str = "", brief: str = "", agents_channel: str = "", timezone: str = "") -> Choices:
@@ -55,11 +57,15 @@ def local_timezone() -> str:
     return "UTC"
 
 
+def outbound_block(hermes: str, profile: str = "") -> str:
+    argv = [hermes, *(["-p", profile] if profile else []), "send", "-q", "--to", "{channel}", "--", "{text}"]
+    return f"[outbound]\nargv = {json.dumps(argv, ensure_ascii=False)}"
+
+
 def starter_config(choices: Choices) -> str:
     blocks = [f"# Every key is described in {DOCS}#configuration"]
     if choices.hermes:
-        argv = [choices.hermes, "send", "-q", "--to", "{channel}", "--", "{text}"]
-        blocks.append(f"[outbound]\nargv = {json.dumps(argv, ensure_ascii=False)}")
+        blocks.append(outbound_block(choices.hermes, choices.send_as))
     channels = [
         f"{key} = {json.dumps(value, ensure_ascii=False)}"
         for key, value in (("alerts", choices.alerts), ("brief", choices.brief))
@@ -118,7 +124,7 @@ def write_starter(home: Path, text: str) -> Path:
     return path
 
 
-def next_steps(home: Path, choices: Choices, cli: str) -> str:
+def next_steps(home: Path, choices: Choices, cli: str, ending: Sequence[str] = ()) -> str:
     base = command_for(cli, home)
     detected = (
         ("github", choices.github),
@@ -138,7 +144,7 @@ def next_steps(home: Path, choices: Choices, cli: str) -> str:
         ]
     if not choices.alerts:
         lines.append("- Add an alerts channel under [channels], so failures reach someone.")
-    lines += [
+    lines += ending or [
         f"- Run `{base} tick` every 2 minutes, for example with the systemd timer in {INSTALL_GUIDE}",
         f"- Check everything with `{base} doctor`.",
     ]
