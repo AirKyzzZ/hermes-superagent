@@ -227,16 +227,20 @@ class Store:
     ) -> tuple[Ticket, bool]:
         ticket_id = f"tk-{secrets.token_hex(4)}"
         with self._connect() as connection:
+            # The first launch must already be queued if the router dies as soon as this commits.
+            now = time.time()
             cursor = connection.execute(
-                "INSERT OR IGNORE INTO tickets (id, goal, mandate, channel, status, created_at, trigger_id, project) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT OR IGNORE INTO tickets "
+                "(id, goal, mandate, channel, status, created_at, queued_at, trigger_id, project) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
                 (
                     ticket_id,
                     goal,
                     json.dumps(asdict(mandate)),
                     channel,
                     TicketStatus.OPEN.value,
-                    time.time(),
+                    now,
+                    now,
                     mandate.trigger_id,
                     project,
                 ),
@@ -331,12 +335,30 @@ class Store:
         *,
         restart: bool = False,
         held_text: str = "",
+        from_queue: bool = False,
     ) -> tuple[Assignment, str] | None:
         with self._connect() as connection:
             status = connection.execute("SELECT status FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
             if status is None or status["status"] != TicketStatus.OPEN.value:
                 return None
-            if not _claim_slot(connection, ticket_id, max_running, queued_text, restart=restart, held_text=held_text):
+            # A queue drain may have launched the ticket before the original caller gets here.
+            if (
+                not restart
+                and connection.execute(
+                    "SELECT 1 FROM assignments WHERE ticket_id = ? AND status = ?",
+                    (ticket_id, AssignmentStatus.RUNNING.value),
+                ).fetchone()
+            ):
+                return None
+            if not _claim_slot(
+                connection,
+                ticket_id,
+                max_running,
+                queued_text,
+                restart=restart,
+                held_text=held_text,
+                from_queue=from_queue,
+            ):
                 return None
             return _insert_assignment(connection, ticket_id)
 
@@ -357,7 +379,12 @@ class Store:
 
     def set_assignment_pid(self, assignment_id: str, pid: int) -> None:
         with self._connect() as connection:
-            connection.execute("UPDATE assignments SET pid = ? WHERE id = ?", (pid, assignment_id))
+            changed = connection.execute(
+                "UPDATE assignments SET pid = ? WHERE id = ? AND status = ? AND pid IS NULL",
+                (pid, assignment_id, AssignmentStatus.RUNNING.value),
+            )
+            if not changed.rowcount:
+                raise StaleAssignmentError(f"assignment {assignment_id} can no longer start")
 
     def end_assignment(self, assignment_id: str) -> bool:
         with self._connect() as connection:
@@ -838,10 +865,14 @@ def _claim_slot(
     *,
     restart: bool = False,
     held_text: str = "",
+    from_queue: bool = False,
 ) -> bool:
     ticket = connection.execute("SELECT channel, queued_at FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
+    if from_queue and ticket["queued_at"] is None:
+        return False  # A concurrent router already claimed this ticket.
     if held_text and _never_started(connection, ticket_id):
-        _wait_in_queue(connection, ticket_id, ticket, held_text)
+        if not from_queue:
+            _wait_in_queue(connection, ticket_id, ticket, held_text)
         return False
     if max_running > 0:
         others = connection.execute(
@@ -855,7 +886,8 @@ def _claim_slot(
             (TicketStatus.OPEN.value, ticket_id, ticket["queued_at"], ticket["queued_at"]),
         ).fetchone()["n"]
         if others >= max_running or (ahead and not restart):
-            _wait_in_queue(connection, ticket_id, ticket, queued_text)
+            if not from_queue:
+                _wait_in_queue(connection, ticket_id, ticket, queued_text)
             return False
     connection.execute("UPDATE tickets SET queued_at = NULL WHERE id = ?", (ticket_id,))
     return True
@@ -868,8 +900,8 @@ def _never_started(connection: sqlite3.Connection, ticket_id: str) -> bool:
 def _wait_in_queue(connection: sqlite3.Connection, ticket_id: str, ticket: sqlite3.Row, text: str) -> None:
     if ticket["queued_at"] is None:
         connection.execute("UPDATE tickets SET queued_at = ? WHERE id = ?", (time.time(), ticket_id))
-        if text:
-            _queue(connection, ticket_id, ticket["channel"], text)
+    if text:
+        _queue(connection, ticket_id, ticket["channel"], text)
 
 
 def _insert_assignment(connection: sqlite3.Connection, ticket_id: str) -> tuple[Assignment, str]:
