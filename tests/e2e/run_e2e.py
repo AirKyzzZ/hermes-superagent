@@ -587,7 +587,7 @@ def scenario_team(work: Path) -> None:
         routed + probe.stderr[-300:],
     )
     tools = hermes("-p", "router", "tools", "list", "--platform", "discord")
-    refused = [re.search(rf"disabled +{name}\\b", tools.stdout) is not None for name in ("terminal", "file")]
+    refused = [re.search(rf"disabled +{name}\b", tools.stdout) is not None for name in ("terminal", "file")]
     check("team: the router has no terminal or file tools on that platform", all(refused), tools.stdout[:800])
     doctor = hermes("-p", "watchdog", "superagent", "doctor", "--no-poll")
     check("team: doctor has no failures", doctor.returncode == 0, doctor.stdout[-800:] + doctor.stderr[-300:])
