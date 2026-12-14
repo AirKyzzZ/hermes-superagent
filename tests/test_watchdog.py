@@ -117,7 +117,7 @@ def test_an_unstoppable_worker_escalates_once(router: Router, backend: FakeBacke
 def test_reaper_failure_leaves_a_running_replacement_alone(router: Router, backend: FakeBackend) -> None:
     router.ingest(REQUEST)
     ticket = router.store.list_tickets()[0]
-    router.start_worker(ticket)
+    router.start_worker(ticket, restart=True)
 
     def denied(assignment_id: str) -> None:
         raise WorkerStopError("process group 1 is still running")
