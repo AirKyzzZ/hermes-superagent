@@ -299,30 +299,37 @@ hermes superagent --home ~/superagent panel --allow-host your-server.your-tailne
 
 ### Run it with Hermes
 
-Needs Hermes 0.22.7 or newer on macOS or Linux. These steps haven't been run end to end yet, see the warning above.
+Needs Hermes 0.22.7 or newer on macOS or Linux, already answering on a chat platform, and Docker for the worker's sandbox. CI runs these commands on every Hermes version listed above, but nobody has sent the router a message on a real chat platform yet.
+
+Pick a channel for the router, then let `setup` write the config and the commands. It needs that channel's id and your own user id there:
+
+```bash
+hermes plugins install AirKyzzZ/hermes-superagent --enable
+hermes superagent --home ~/superagent setup --team discord:YOUR_CHANNEL_ID --owner YOUR_DISCORD_USER_ID
+```
+
+It changes nothing in Hermes by itself, and if you already have a `superagent.toml` it leaves it alone and prints the blocks to add. Read `~/superagent/team-setup.sh`, then run it, restart the gateway so it picks up the plugin, and schedule the watchdog:
+
+```bash
+sh ~/superagent/team-setup.sh
+hermes gateway restart
+(crontab -l 2>/dev/null; echo "*/2 * * * * PATH='$PATH' hermes -p watchdog superagent tick") | crontab -
+```
 
 <details>
-<summary><b>Setup steps</b></summary>
+<summary><b>What the script does</b></summary>
 
 <br>
 
-Install and enable it in each profile, give each its role and the directory they share, and give the worker a sandbox:
+- Creates the `router`, `worker` and `watchdog` profiles from your default one. Hermes copies its model and provider keys and leaves the bot tokens behind, so the worker never holds them. It stops at the first error, so it won't touch a profile that already has one of those names.
+- Installs the plugin in each, with its role and the directory they share.
+- Gives the worker a Docker sandbox, and takes `terminal` and `file` away from the router on that platform.
+- Adds a route to `gateway.profile_routes` in your default profile, so your bot hands that one channel to the router. Routes you already have stay, and every other chat keeps going where it went.
 
-```bash
-mkdir -p ~/superagent
-for p in router worker watchdog; do
-  hermes profile create "$p"
-  hermes -p "$p" plugins install AirKyzzZ/hermes-superagent --enable
-  hermes -p "$p" config set plugins.entries.hermes-superagent.settings.role "$p"
-  hermes -p "$p" config set plugins.entries.hermes-superagent.settings.home ~/superagent
-done
-hermes -p worker config set terminal.backend docker
-```
-
-Write `~/superagent/superagent.toml`, with your own value for each `YOUR_...`:
+The config it writes to `~/superagent/superagent.toml` lets only you start work, and sends through the default profile, which holds the bot token:
 
 ```toml
-[sources.discord]
+[sources."discord"]
 policy = "explicit_only"
 allow = ["YOUR_DISCORD_USER_ID"]
 
@@ -330,20 +337,16 @@ allow = ["YOUR_DISCORD_USER_ID"]
 argv = ["hermes", "-p", "worker", "chat", "-Q", "--query-file", "{brief}", "-t", "terminal,file,superagent"]
 
 [outbound]
-argv = ["hermes", "-p", "router", "send", "--to", "{channel}", "{text}"]
+argv = ["hermes", "-p", "default", "send", "-q", "--to", "{channel}", "--", "{text}"]
+```
 
+To have the router look at events on its own, add a rule such as:
+
+```toml
 [[semantic]]
 name = "silent-fix"
 text = "Reproduce reported bugs quietly, speak up only with a confirmed fix."
 mode = "record"
-```
-
-Keep gateway credentials out of the worker profile. Then take `terminal` and `file` away from the router on the platform it answers on, restart the gateway so it picks up the plugin's toolset, and schedule the watchdog:
-
-```bash
-hermes -p router tools disable --platform discord terminal file
-hermes gateway restart
-(crontab -l 2>/dev/null; echo "*/5 * * * * PATH='$PATH' hermes -p watchdog superagent tick") | crontab -
 ```
 
 Every message names its task, as in `Done [fix the login redirect · tk-1a2b]: …`, so replies can't get mixed up. To stop a task, tell the router, or run `hermes -p watchdog superagent cancel <ticket>`. Questions, results, failures and escalations reach people on the next tick. Progress stays in the store. A worker is whichever session runs in its own worker directory, so the worker profile refuses any other session and isn't for general chat.
