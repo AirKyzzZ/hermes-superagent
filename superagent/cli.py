@@ -544,7 +544,8 @@ def run_setup(args: argparse.Namespace, home: Path, *, inside_hermes: bool = Fal
 
 def run_team_setup(home: Path, choices: Choices, team: Team, cli: str) -> int:
     steps = team_steps(home, team, cli, docker=shutil.which("docker") is not None)
-    script = team_script(team_commands(team, home, current_routes(team.hermes)))
+    routes, raw = current_routes(team)
+    script = team_script(team, team_commands(team, home, routes), raw)
     try:
         check_choices(home, choices)
         write_starter(home, team_config(starter_config(replace(choices, send_as=SENDER)), team))

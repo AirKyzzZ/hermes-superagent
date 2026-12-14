@@ -547,11 +547,13 @@ def scenario_team(work: Path) -> None:
     shutil.copytree(REPO, plugin, ignore=shutil.ignore_patterns(".git", "__pycache__", "assets", ".venv"))
     os.environ["HERMES_HOME"] = str(hermes_home)
     existing = {"name": "ops", "platform": "discord", "chat_id": "9", "profile": "ops"}
-    config_path = hermes_home / "config.yaml"
-    config_path.write_text(
-        yaml.safe_dump({"security": {"allow_lazy_installs": False}, "gateway": {"profile_routes": [existing]}}),
-        encoding="utf-8",
-    )
+    owner = {
+        "security": {"allow_lazy_installs": False},
+        "gateway": {"profile_routes": [existing]},
+        "terminal": {"cwd": str(work), "docker_volumes": ["/home:/host"], "docker_forward_env": ["GITHUB_TOKEN"]},
+    }
+    (hermes_home / "config.yaml").write_text(yaml.safe_dump(owner), encoding="utf-8")
+    (hermes_home / ".env").write_text("DISCORD_BOT_TOKEN=made-up-bot-token\n", encoding="utf-8")
     hermes("plugins", "enable", "hermes-superagent")
     home = work / "team"
     options = ("--team", "discord:42", "--owner", "7", "--alerts", "discord:42")
@@ -571,6 +573,18 @@ def scenario_team(work: Path) -> None:
         check(f"team: {name} loads the plugin on the shared home", status.returncode == 0, status.stderr[-300:])
         role = hermes("-p", name, "config", "get", "plugins.entries.hermes-superagent.settings.role")
         check(f"team: {name} has its role", role.stdout.strip() == name, role.stdout + role.stderr[-300:])
+    wanted = {"cwd": ".", "docker_volumes": "[]", "docker_forward_env": "[]", "backend": "docker"}
+    kept = {key: hermes("-p", "worker", "config", "get", f"terminal.{key}").stdout.strip() for key in wanted}
+    check("team: the worker has none of the owner's folders or forwarded variables", kept == wanted, kept)
+    holders = [
+        str(path.relative_to(hermes_home))
+        for path in (hermes_home / "profiles").rglob("*")
+        if path.name in (".env", "config.yaml") and "made-up-bot-token" in path.read_text(encoding="utf-8")
+    ]
+    check("team: no new profile holds the bot token", not holders, holders)
+    again = subprocess.run(["sh", str(script)], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    refused_again = again.returncode == 1 and "router profile already exists" in again.stderr
+    check("team: a second run changes nothing and says why", refused_again, again.stderr[-600:])
     source = Path(shutil.which("hermes") or "hermes").resolve().parents[2]
     stored = hermes("-p", "default", "config", "get", "gateway.profile_routes", "--json")
     probe = subprocess.run(

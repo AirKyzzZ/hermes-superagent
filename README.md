@@ -299,7 +299,7 @@ hermes superagent --home ~/superagent panel --allow-host your-server.your-tailne
 
 ### Run it with Hermes
 
-Needs Hermes 0.22.7 or newer on macOS or Linux, already answering on a chat platform, and Docker for the worker's sandbox. CI runs these commands on every Hermes version listed above, but nobody has sent the router a message on a real chat platform yet.
+Needs Hermes 0.22.7 or newer on macOS or Linux, already answering on a chat platform, and Docker for the worker's sandbox. CI runs `setup --team` and its script on every Hermes version listed above, but nobody has sent the router a message on a real chat platform yet.
 
 Pick a channel for the router, then let `setup` write the config and the commands. It needs that channel's id and your own user id there:
 
@@ -321,10 +321,13 @@ hermes gateway restart
 
 <br>
 
-- Creates the `router`, `worker` and `watchdog` profiles from your default one. Hermes copies its model and provider keys and leaves the bot tokens behind, so the worker never holds them. It stops at the first error, so it won't touch a profile that already has one of those names.
+- Creates the `router`, `worker` and `watchdog` profiles from your default one. If one of those names is taken, it stops before it changes anything. Hermes copies the config, API keys, skills and memory, and leaves the bot tokens in `.env` behind. If your keys come from a secret manager such as 1Password, a copied profile can still reach the bot token there.
+- Gives the worker a Docker sandbox with none of your own Docker mounts, forwarded variables or working directory, and turns its copy of your memory off.
 - Turns the plugin on in each, with its role and the directory they share.
-- Gives the worker a Docker sandbox, and takes `terminal` and `file` away from the router on that platform.
-- Adds a route to `gateway.profile_routes` in your default profile, so your bot hands that one channel to the router. Routes you already have stay, and every other chat keeps going where it went.
+- Takes `terminal` and `file` away from the router on that platform.
+- Adds a route to `gateway.profile_routes` in your default profile, so your bot hands that one channel to the router. Routes you already have stay. If one already sends your messages in that channel to another profile, `setup` refuses.
+
+Routes need one gateway serving every profile, which is how Hermes runs by default. If another of your profiles still runs a gateway of its own, Hermes keeps them apart and the router gets nothing: `hermes gateway status` says so, and `hermes gateway migrate --multiplex` merges them.
 
 The config it writes to `~/superagent/superagent.toml` lets only you start work, and sends through the default profile, which holds the bot token:
 
