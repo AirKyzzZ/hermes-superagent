@@ -23,7 +23,7 @@ uv run --no-project --with-requirements requirements-dev.txt mypy
 uv run --no-project --with-requirements requirements-dev.txt pytest -q
 ```
 
-Three more CI jobs load and install the plugin through real Hermes (`hermes plugins doctor`, `hermes plugins validate` and a non-interactive install), run the router and worker path end to end with a fake model, and install the package into clean pip and uv environments. You don't need to run them locally, see [the workflow](.github/workflows/ci.yml).
+Three more CI jobs load and install the plugin through real Hermes (`hermes plugins doctor`, `hermes plugins validate` and a non-interactive install), run the router and worker path end to end with a fake model, and install the package into clean pip and uv environments. You don't need to run them locally, see [the workflow](.github/workflows/ci.yml). The same checks run every Monday on [the latest Hermes release](.github/workflows/hermes-latest.yml), so a break in a new version shows up without a pull request.
 
 The plugin has no runtime dependencies, and it should stay that way. Dev tools go in `requirements-dev.txt`, never in `pyproject.toml`: Hermes rebuilds its shared environment when a plugin's `pyproject.toml` declares dependency groups.
 
