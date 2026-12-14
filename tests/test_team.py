@@ -74,11 +74,19 @@ def test_the_script_gives_each_profile_its_role_and_the_shared_home(machine: Mac
     settings = "config set plugins.entries.hermes-superagent.settings"
     assert [call.split()[2] for call in calls[:3]] == ["router", "worker", "watchdog"]
     for name in ("router", "worker", "watchdog"):
-        assert f"-p {name} plugins install AirKyzzZ/hermes-superagent --enable" in calls
+        assert f"-p {name} plugins enable hermes-superagent" in calls
         assert f"-p {name} {settings}.role {name}" in calls
         assert f"-p {name} {settings}.home {machine.home}" in calls
     assert "-p worker config set terminal.backend docker" in calls
     assert "-p router tools disable --platform discord terminal file" in calls
+
+
+def test_a_profile_cloned_without_the_plugin_gets_it_installed(machine: Machine) -> None:
+    assert machine.setup() == 0
+    assert "plugins install" not in "\n".join(machine.run_script())
+    failing = 'case "$*" in *"plugins enable"*) exit 1;; esac\n'
+    machine.hermes.write_text(machine.hermes.read_text(encoding="utf-8") + failing, encoding="utf-8")
+    assert "-p worker plugins install AirKyzzZ/hermes-superagent --enable" in machine.run_script()
 
 
 def test_the_channel_is_routed_to_the_router_next_to_the_routes_already_there(machine: Machine) -> None:

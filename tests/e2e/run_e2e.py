@@ -533,11 +533,9 @@ def scenario_setup(work: Path) -> None:
 
 
 ROUTE_PROBE = """
-import sys, yaml
-from pathlib import Path
+import json, sys
 from gateway.profile_routing import match_profile_route, parse_profile_routes
-config = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8"))
-routes = parse_profile_routes(config["gateway"]["profile_routes"])
+routes = parse_profile_routes(json.loads(sys.argv[1]))
 found = [match_profile_route(routes, "discord", guild_id="1", chat_id=chat) for chat in ("42", "9", "8")]
 print([route.profile if route else None for route in found])
 """
@@ -573,9 +571,14 @@ def scenario_team(work: Path) -> None:
         check(f"team: {name} loads the plugin on the shared home", status.returncode == 0, status.stderr[-300:])
         role = hermes("-p", name, "config", "get", "plugins.entries.hermes-superagent.settings.role")
         check(f"team: {name} has its role", role.stdout.strip() == name, role.stdout + role.stderr[-300:])
-    interpreter = Path(shutil.which("hermes") or "hermes").resolve().parent / "python"
+    source = Path(shutil.which("hermes") or "hermes").resolve().parents[2]
+    stored = hermes("-p", "default", "config", "get", "gateway.profile_routes", "--json")
     probe = subprocess.run(
-        [str(interpreter), "-c", ROUTE_PROBE, str(config_path)], capture_output=True, text=True, check=False
+        [sys.executable, "-c", ROUTE_PROBE, stored.stdout],
+        env={**os.environ, "PYTHONPATH": str(source)},
+        capture_output=True,
+        text=True,
+        check=False,
     )
     routed = probe.stdout.strip()
     check(
@@ -584,7 +587,8 @@ def scenario_team(work: Path) -> None:
         routed + probe.stderr[-300:],
     )
     tools = hermes("-p", "router", "tools", "list", "--platform", "discord")
-    print("router tools:", tools.returncode, tools.stdout[-2500:], tools.stderr[-300:], flush=True)
+    refused = [re.search(rf"disabled +{name}\\b", tools.stdout) is not None for name in ("terminal", "file")]
+    check("team: the router has no terminal or file tools on that platform", all(refused), tools.stdout[:800])
     doctor = hermes("-p", "watchdog", "superagent", "doctor", "--no-poll")
     check("team: doctor has no failures", doctor.returncode == 0, doctor.stdout[-800:] + doctor.stderr[-300:])
 

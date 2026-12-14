@@ -98,15 +98,19 @@ def with_router_route(routes: list[Any], team: Team) -> list[Any]:
     ]
 
 
-def team_commands(team: Team, home: Path, routes: list[Any]) -> list[list[str]]:
-    def hermes(profile: str, *args: str) -> list[str]:
-        return [team.hermes, "-p", profile, *args]
+def team_commands(team: Team, home: Path, routes: list[Any]) -> list[str]:
+    def hermes(profile: str, *args: str) -> str:
+        return shlex.join([team.hermes, "-p", profile, *args])
 
     settings = f"plugins.entries.{PLUGIN_NAME}.settings"
-    commands = [[team.hermes, "profile", "create", name, "--clone-from", "default", "--no-alias"] for name in PROFILES]
+    commands = [
+        shlex.join([team.hermes, "profile", "create", name, "--clone-from", "default", "--no-alias"])
+        for name in PROFILES
+    ]
     for name in PROFILES:
+        enable = hermes(name, "plugins", "enable", PLUGIN_NAME)
         commands += [
-            hermes(name, "plugins", "install", PLUGIN, "--enable"),
+            f"{enable} || {hermes(name, 'plugins', 'install', PLUGIN, '--enable')}",
             hermes(name, "config", "set", f"{settings}.role", name),
             hermes(name, "config", "set", f"{settings}.home", str(home.absolute())),
             hermes(name, "config", "set", "plugins.load_timeout_seconds", "60"),
@@ -120,8 +124,8 @@ def team_commands(team: Team, home: Path, routes: list[Any]) -> list[list[str]]:
     ]
 
 
-def team_script(commands: list[list[str]]) -> str:
-    return "\n".join(["#!/bin/sh", "set -eux", *(shlex.join(command) for command in commands)]) + "\n"
+def team_script(commands: list[str]) -> str:
+    return "\n".join(["#!/bin/sh", "set -eux", *commands]) + "\n"
 
 
 def write_script(home: Path, text: str) -> Path:

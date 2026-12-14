@@ -322,7 +322,7 @@ hermes gateway restart
 <br>
 
 - Creates the `router`, `worker` and `watchdog` profiles from your default one. Hermes copies its model and provider keys and leaves the bot tokens behind, so the worker never holds them. It stops at the first error, so it won't touch a profile that already has one of those names.
-- Installs the plugin in each, with its role and the directory they share.
+- Turns the plugin on in each, with its role and the directory they share.
 - Gives the worker a Docker sandbox, and takes `terminal` and `file` away from the router on that platform.
 - Adds a route to `gateway.profile_routes` in your default profile, so your bot hands that one channel to the router. Routes you already have stay, and every other chat keeps going where it went.
 
