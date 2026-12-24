@@ -115,6 +115,7 @@ def current_routes(team: Team) -> tuple[list[Any], str]:
 
 
 def with_router_route(routes: list[Any], team: Team) -> list[Any]:
+    covered = False
     for route in routes:
         if not isinstance(route, dict) or route.get("platform") != team.platform or not route.get("enabled", True):
             continue
@@ -129,8 +130,9 @@ def with_router_route(routes: list[Any], team: Team) -> list[Any]:
                 f"your messages in {team.platform}:{team.chat_id} already go to the {route.get('profile')} profile, "
                 f"by a route in {ROUTES_KEY}. Pick another channel, or remove that route first"
             )
-        if user is None and not route.get("guild_id"):
-            return routes
+        covered = covered or user is None and not route.get("guild_id")
+    if covered:
+        return routes
     return [
         *routes,
         {"name": "superagent", "platform": team.platform, "chat_id": team.chat_id, "profile": "router"},
@@ -169,23 +171,29 @@ def team_script(team: Team, commands: list[str], routes: str) -> str:
         "delete it with: hermes profile delete"
     )
     changed = f"{ROUTES_KEY} changed since setup, so nothing was changed. Run setup --team again"
+    late = (
+        f"{ROUTES_KEY} changed while this script ran, so the router route was not added. "
+        "The profiles are ready: add the route from the last line of this script to the new list by hand"
+    )
     return "\n".join(
         [
             "#!/bin/sh",
             "set -eu",
+            "routes_unchanged() {",
+            f'  now="$({hermes} -p default config get {ROUTES_KEY} --json 2>/dev/null || true)"',
+            f'  [ "$now" = {shlex.quote(routes)} ]',
+            "}",
             f"for name in {' '.join(PROFILES)}; do",
             f'  if {hermes} profile show "$name" >/dev/null 2>&1; then',
             f'    echo "The $name {taken} $name" >&2',
             "    exit 1",
             "  fi",
             "done",
-            f'now="$({hermes} -p default config get {ROUTES_KEY} --json 2>/dev/null || true)"',
-            f'if [ "$now" != {shlex.quote(routes)} ]; then',
-            f"  echo {shlex.quote(changed)} >&2",
-            "  exit 1",
-            "fi",
+            f"routes_unchanged || {{ echo {shlex.quote(changed)} >&2; exit 1; }}",
             "set -x",
-            *commands,
+            *commands[:-1],
+            f"routes_unchanged || {{ echo {shlex.quote(late)} >&2; exit 1; }}",
+            commands[-1],
             "",
         ]
     )

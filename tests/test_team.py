@@ -143,6 +143,11 @@ def test_no_routes_set_yet_is_not_an_error(machine: Machine) -> None:
             """echo '[{"platform": "discord", "user_id": "7", "profile": "ops"}]'""",
             "discord:42 already go to the ops profile",
         ),
+        (
+            """echo '[{"platform": "discord", "chat_id": "42", "profile": "router"},'"""
+            """' {"platform": "discord", "chat_id": "42", "user_id": "7", "profile": "ops"}]'""",
+            "discord:42 already go to the ops profile",
+        ),
     ],
 )
 def test_routes_it_cant_extend_safely_stop_setup_before_it_writes(
@@ -258,6 +263,16 @@ def test_the_script_changes_nothing_when_the_routes_changed_since_setup(machine:
     ran = machine.script()
     assert ran.returncode == 1 and "changed since setup" in ran.stderr
     assert machine.changes() == []
+
+
+def test_routes_changed_while_the_script_ran_are_kept(machine: Machine) -> None:
+    assert machine.setup() == 0
+    late = """echo '[{"platform": "discord", "chat_id": "9", "profile": "ops"}]'"""
+    machine.answers(f"if grep -q 'profile create' {shlex.quote(str(machine.log))}; then {late}; else echo '[]'; fi")
+    machine.log.write_text("", encoding="utf-8")
+    ran = machine.script()
+    assert ran.returncode == 1 and "changed while this script ran" in ran.stderr
+    assert not any("set gateway.profile_routes" in call for call in machine.changes())
 
 
 def test_the_script_stops_at_the_first_command_that_fails(machine: Machine) -> None:
