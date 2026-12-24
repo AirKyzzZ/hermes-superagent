@@ -540,7 +540,8 @@ def scenario_kanban(work: Path) -> None:
     home = work / "kanban"
     home.mkdir()
     (home / "superagent.toml").write_text(
-        '[channels]\nalerts = "discord:alerts"\n\n[kanban]\nargv = ["hermes", "kanban"]\n', encoding="utf-8"
+        '[channels]\nalerts = "discord:alerts"\n\n[kanban]\nargv = ["hermes", "kanban", "--board", "default"]\n',
+        encoding="utf-8",
     )
     ledger = Ledger(home / "superagent.db")
     item = ledger.record("tasks", SourceItem("k1", "Renew the passport", excerpt="Before the trip"))
@@ -564,6 +565,11 @@ def scenario_kanban(work: Path) -> None:
     board = json.loads(listed.stdout or "[]") if listed.returncode == 0 else []
     mine = [entry for entry in board if entry.get("title") == "Renew the passport"]
     check("kanban: running it twice leaves one card", again == 0 and len(mine) == 1, listed.stdout[-400:])
+    hermes("kanban", "dispatch", "--json")
+    after = hermes("kanban", "show", card, "--json")
+    still = json.loads(after.stdout).get("task", {}) if after.returncode == 0 else {}
+    held = (still.get("status"), still.get("assignee")) == ("blocked", None)
+    check("kanban: a dispatcher pass leaves it blocked and unassigned", held, after.stdout[-400:] + after.stderr[-300:])
     completed = hermes("kanban", "complete", card, "--force", "--result", "finished by hand in the e2e")
     check("kanban: hermes completes the card", completed.returncode == 0, completed.stderr[-300:])
     result = tick(open_runtime(home))

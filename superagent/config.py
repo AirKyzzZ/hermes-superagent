@@ -186,7 +186,9 @@ def parse_config(raw: str) -> Config:
         raise ConfigError("[briefs] daily_limit must be a whole number, 0 or more")
     kanban_argv = _argv(data, "kanban")
     if "kanban" in data and not kanban_argv:
-        raise ConfigError('[kanban] argv is required: the hermes kanban command, such as ["hermes", "kanban"]')
+        raise ConfigError(
+            '[kanban] argv is required: the hermes kanban command, such as ["hermes", "kanban", "--board", "default"]'
+        )
     kanban_channel = _table(data, "kanban").get("channel", alerts_channel)
     if not isinstance(kanban_channel, str):
         raise ConfigError("[kanban] channel must be a string such as discord:123")

@@ -350,14 +350,9 @@ class Ledger:
             row = _find(connection, reference)
             if row["kanban_task"] not in (None, task):
                 raise LedgerError(f"{row['handle']} is already kanban card {row['kanban_task']}")
-            now = time.time()
             connection.execute("UPDATE items SET kanban_task = ? WHERE id = ?", (task, row["id"]))
             state = ItemState(row["state"])
-            note = f"kanban card {task}"
-            if state in CLOSED_STATES or state is ItemState.ASSIGNED:
-                _log(connection, row["id"], now, "owner", state, state, row["area"], note, None)
-            else:
-                _move(connection, row, now, "owner", ItemState.ASSIGNED, note, None)
+            _log(connection, row["id"], time.time(), "owner", state, state, row["area"], f"kanban card {task}", None)
             return _reload(connection, row["id"])
 
     def kanban_items(self) -> list[Item]:

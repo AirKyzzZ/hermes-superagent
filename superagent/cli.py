@@ -568,7 +568,10 @@ def run_ledger(args: argparse.Namespace, ledger: Ledger) -> int:
 
 def run_kanban(args: argparse.Namespace, ledger: Ledger, argv: tuple[str, ...]) -> int:
     if not argv:
-        print('set argv under [kanban], such as ["hermes", "kanban"], to use the Kanban board', file=sys.stderr)
+        print(
+            'set argv under [kanban], such as ["hermes", "kanban", "--board", "default"], to use the Kanban board',
+            file=sys.stderr,
+        )
         return 1
     try:
         item = ledger.get(args.item)
@@ -585,8 +588,8 @@ def run_kanban(args: argparse.Namespace, ledger: Ledger, argv: tuple[str, ...]) 
         return 1
     hermes = shlex.join(argv)
     print(
-        f"{item.handle} is Kanban card {task}, blocked and unassigned. "
-        f"To start it: {hermes} assign {task} <profile> && {hermes} unblock {task}"
+        f"{item.handle} is Kanban card {task}, blocked and unassigned. Its text comes from {item.connector}, "
+        f"so read the card before you start it: {hermes} assign {task} <profile> && {hermes} unblock {task}"
     )
     return 0
 

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .agents import redact
+from .framing import frame_untrusted, sanitize
 from .ledger import Item, Ledger
 from .polling import Notify
 
@@ -22,16 +23,15 @@ class KanbanError(RuntimeError):
 
 
 def card_title(item: Item) -> str:
-    return _flat(redact(item.title))[:TITLE_LIMIT] or item.handle
+    return _flat(redact(sanitize(item.title)))[:TITLE_LIMIT] or item.handle
 
 
 def card_body(item: Item) -> str:
-    lines = [card_title(item)]
+    lines = [f"From {item.connector}, ledger item {item.handle}"]
     if item.url:
-        lines.append(redact(item.url))
-    lines.append(f"From {item.connector}, ledger item {item.handle}")
-    if excerpt := redact(item.excerpt).strip():
-        lines += ["", excerpt]
+        lines.append(_flat(redact(sanitize(item.url))))
+    text = "\n\n".join(part for part in (item.title, item.excerpt.strip()) if part)
+    lines += ["", frame_untrusted(f"{item.connector} item {item.handle}", redact(text))]
     lines += ["", "Added from the superagent ledger, which closes this item only when its source confirms it closed."]
     return "\n".join(lines) + "\n"
 
@@ -118,7 +118,7 @@ def _sync_one(
     elif not item.is_open and status not in FINISHED:
         key = f"kanban-closed:{task}"
         if not ledger.announced(item.id, key):
-            reason = _flat(item.reason) or "closed upstream"
+            reason = _flat(redact(sanitize(item.reason))) or "closed upstream"
             text = f"The superagent ledger saw this item close: {reason}. Nothing else changed on this card."
             comment(argv, task, text, _time_left(deadline))
             ledger.announce_once(item.id, key)
