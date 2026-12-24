@@ -123,6 +123,13 @@ def test_a_zero_width_character_cant_hide_a_token_from_redaction(machine: Machin
     assert SECRET not in machine.calls()[0][-1]
 
 
+def test_a_token_cut_by_the_frame_limit_is_still_redacted(machine: Machine) -> None:
+    excerpt = "x" * 3986 + " " + SECRET
+    machine.item = machine.ledger.record("github", SourceItem("acme/app#5", "T", excerpt=excerpt))
+    assert machine.put() == 0
+    assert SECRET[:10] not in machine.body.read_text(encoding="utf-8")
+
+
 def test_a_title_that_looks_like_a_flag_stays_the_title(machine: Machine) -> None:
     machine.record("--assignee=worker")
     assert machine.put() == 0

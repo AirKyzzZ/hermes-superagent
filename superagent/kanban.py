@@ -23,7 +23,7 @@ class KanbanError(RuntimeError):
 
 
 def shown_title(item: Item) -> str:
-    return _flat(redact(sanitize(item.title)))[:TITLE_LIMIT]
+    return _flat(redact(sanitize(item.title, limit=len(item.title))))[:TITLE_LIMIT]
 
 
 def card_title(item: Item) -> str:
@@ -33,7 +33,7 @@ def card_title(item: Item) -> str:
 def card_body(item: Item) -> str:
     text = "\n\n".join(part for part in (item.title, item.url, item.excerpt.strip()) if part)
     lines = [f"From {item.connector}, ledger item {item.handle}"]
-    lines += ["", frame_untrusted(f"{item.connector} item {item.handle}", redact(sanitize(text)))]
+    lines += ["", frame_untrusted(f"{item.connector} item {item.handle}", redact(sanitize(text, limit=len(text))))]
     lines += ["", "Added from the superagent ledger, which closes this item only when its source confirms it closed."]
     return "\n".join(lines) + "\n"
 
@@ -120,7 +120,7 @@ def _sync_one(
     elif not item.is_open and status not in FINISHED:
         key = f"kanban-closed:{task}"
         if not ledger.announced(item.id, key):
-            reason = _flat(redact(sanitize(item.reason))) or "closed upstream"
+            reason = _flat(redact(sanitize(item.reason, limit=len(item.reason)))) or "closed upstream"
             text = f"The superagent ledger saw this item close: {reason}. Nothing else changed on this card."
             comment(argv, task, text, _time_left(deadline))
             ledger.announce_once(item.id, key)
