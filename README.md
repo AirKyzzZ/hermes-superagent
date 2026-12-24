@@ -81,7 +81,7 @@ DeepSeek's article puts the limit at three to five active sessions: past that, a
 A prompt or skill can only ask a model to stay in its lane, or to remember a task. Here the gate, the tool allowlist, fencing, the watchdog process and the ledger's completeness checks are code the model can't talk its way past or forget, which is why this has to be a plugin.
 
 > [!WARNING]
-> Early build. CI runs the router and worker path on real Hermes 0.22.7, 0.23.0, 0.23.2, 0.23.6 and 1.0.2 with a fake model: a webhook event goes through the real gateway and the gate to the router, the router dispatches, workers overlap, report, get guarded, fenced and stopped for real, and the watchdog relays the result to a stub. [One recorded run](docs/live-run.md) on Hermes 0.23.0 and a real model wrote a worker brief, took one task through a real worker and the watchdog, and relayed the result to Discord with `hermes send`. That task came in through `superagent ingest`, so no chat message has reached the router's model yet, and the watchdog's drift judge didn't fire. The watchdog's nudge, restart and escalate haven't run on real Hermes, and unit tests and the demo cover those three repairs. The Gmail, Google Calendar and WhatsApp connectors have only run on synthetic data. The ledger, its connectors and the agents board don't need a model, only `hermes superagent briefs` does.
+> Early build. CI runs the router and worker path on real Hermes 0.22.7, 0.23.0, 0.23.2, 0.23.6 and 1.0.3 with a fake model: a webhook event goes through the real gateway and the gate to the router, the router dispatches, workers overlap, report, get guarded, fenced and stopped for real, and the watchdog relays the result to a stub. [One recorded run](docs/live-run.md) on Hermes 0.23.0 and a real model wrote a worker brief, took one task through a real worker and the watchdog, and relayed the result to Discord with `hermes send`. That task came in through `superagent ingest`, so no chat message has reached the router's model yet, and the watchdog's drift judge didn't fire. The watchdog's nudge, restart and escalate haven't run on real Hermes, and unit tests and the demo cover those three repairs. The Gmail, Google Calendar and WhatsApp connectors have only run on synthetic data. The ledger, its connectors and the agents board don't need a model, only `hermes superagent briefs` does.
 
 ## Why not just...
 
@@ -299,30 +299,40 @@ hermes superagent --home ~/superagent panel --allow-host your-server.your-tailne
 
 ### Run it with Hermes
 
-Needs Hermes 0.22.7 or newer on macOS or Linux. These steps haven't been run end to end yet, see the warning above.
+Needs Hermes 0.22.7 or newer on macOS or Linux, already answering on a chat platform, and Docker for the worker's sandbox. CI runs `setup --team` and its script on every Hermes version listed above, but nobody has sent the router a message on a real chat platform yet.
+
+Pick a channel for the router, then let `setup` write the config and the commands. It needs that channel's id and your own user id there:
+
+```bash
+hermes plugins install AirKyzzZ/hermes-superagent --enable
+hermes superagent --home ~/superagent setup --team discord:YOUR_CHANNEL_ID --owner YOUR_DISCORD_USER_ID
+```
+
+It changes nothing in Hermes by itself, and if you already have a `superagent.toml` it leaves it alone and prints the blocks to add. Read `~/superagent/team-setup.sh`, then run it, restart the gateway so it picks up the plugin, and schedule the watchdog:
+
+```bash
+sh ~/superagent/team-setup.sh
+hermes gateway restart
+(crontab -l 2>/dev/null; echo "*/2 * * * * PATH='$PATH' hermes -p watchdog superagent tick") | crontab -
+```
 
 <details>
-<summary><b>Setup steps</b></summary>
+<summary><b>What the script does</b></summary>
 
 <br>
 
-Install and enable it in each profile, give each its role and the directory they share, and give the worker a sandbox:
+- Creates the `router`, `worker` and `watchdog` profiles from your default one. If one of those names is taken, it stops before it changes anything. Hermes copies the config, API keys, skills and memory, and leaves the bot tokens in `.env` behind. If your keys come from a secret manager such as 1Password, a copied profile can still reach the bot token there.
+- Gives the worker a Docker sandbox with none of your own Docker mounts, forwarded variables or working directory, and turns its copy of your memory off.
+- Turns the plugin on in each, with its role and the directory they share.
+- Takes `terminal` and `file` away from the router on that platform.
+- Adds a route to `gateway.profile_routes` in your default profile, so your bot hands that one channel to the router. Routes you already have stay. If one already sends your messages in that channel to another profile, `setup` refuses.
 
-```bash
-mkdir -p ~/superagent
-for p in router worker watchdog; do
-  hermes profile create "$p"
-  hermes -p "$p" plugins install AirKyzzZ/hermes-superagent --enable
-  hermes -p "$p" config set plugins.entries.hermes-superagent.settings.role "$p"
-  hermes -p "$p" config set plugins.entries.hermes-superagent.settings.home ~/superagent
-done
-hermes -p worker config set terminal.backend docker
-```
+Routes need one gateway serving every profile, which is how Hermes runs by default. If another of your profiles still runs a gateway of its own, Hermes keeps them apart and the router gets nothing: `hermes gateway status` says so, and `hermes gateway migrate --multiplex` merges them.
 
-Write `~/superagent/superagent.toml`, with your own value for each `YOUR_...`:
+The config it writes to `~/superagent/superagent.toml` lets only you start work, and sends through the default profile, which holds the bot token:
 
 ```toml
-[sources.discord]
+[sources."discord"]
 policy = "explicit_only"
 allow = ["YOUR_DISCORD_USER_ID"]
 
@@ -330,20 +340,16 @@ allow = ["YOUR_DISCORD_USER_ID"]
 argv = ["hermes", "-p", "worker", "chat", "-Q", "--query-file", "{brief}", "-t", "terminal,file,superagent"]
 
 [outbound]
-argv = ["hermes", "-p", "router", "send", "--to", "{channel}", "{text}"]
+argv = ["hermes", "-p", "default", "send", "-q", "--to", "{channel}", "--", "{text}"]
+```
 
+To have the router look at events on its own, add a rule such as:
+
+```toml
 [[semantic]]
 name = "silent-fix"
 text = "Reproduce reported bugs quietly, speak up only with a confirmed fix."
 mode = "record"
-```
-
-Keep gateway credentials out of the worker profile. Then take `terminal` and `file` away from the router on the platform it answers on, restart the gateway so it picks up the plugin's toolset, and schedule the watchdog:
-
-```bash
-hermes -p router tools disable --platform discord terminal file
-hermes gateway restart
-(crontab -l 2>/dev/null; echo "*/5 * * * * PATH='$PATH' hermes -p watchdog superagent tick") | crontab -
 ```
 
 Every message names its task, as in `Done [fix the login redirect · tk-1a2b]: …`, so replies can't get mixed up. To stop a task, tell the router, or run `hermes -p watchdog superagent cancel <ticket>`. Questions, results, failures and escalations reach people on the next tick. Progress stays in the store. A worker is whichever session runs in its own worker directory, so the worker profile refuses any other session and isn't for general chat.

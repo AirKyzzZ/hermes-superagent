@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -29,8 +29,20 @@ from .parity import PastTask, PastTaskError, compare, load_past_tasks
 from .reporting import identity_from_workdir, submit_report
 from .router import Assessor, TicketEndedError, chat_safe
 from .runtime import Runtime, current_brief, open_runtime, save_brief, tick
-from .starter import check_choices, detect, next_steps, starter_config, write_starter
+from .starter import Choices, check_choices, detect, next_steps, starter_config, write_starter
 from .store import TicketNotFoundError
+from .team import (
+    SENDER,
+    Team,
+    blocks_to_add,
+    current_routes,
+    parse_team,
+    team_commands,
+    team_config,
+    team_script,
+    team_steps,
+    write_script,
+)
 from .watchdog import DriftJudge
 
 _WORKER_STATES = [state.value for state in ReportState]
@@ -48,6 +60,8 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     setup.add_argument("--agents-channel", default="", help="channel for sessions that need someone")
     setup.add_argument("--timezone", default="", help="IANA zone for the brief, this machine's by default")
     setup.add_argument("--hermes", default="", help="the hermes to send through, the one running setup by default")
+    setup.add_argument("--team", default="", metavar="CHANNEL", help="also set up a router there, such as discord:123")
+    setup.add_argument("--owner", default="", help="with --team, your user id on that platform")
     doctor = commands.add_parser("doctor", help="check the config, the tick, delivery and every connector")
     doctor.add_argument("--json", action="store_true")
     doctor.add_argument("--no-poll", action="store_true", help="skip the live poll of each connector")
@@ -520,6 +534,8 @@ def run_setup(args: argparse.Namespace, home: Path, *, inside_hermes: bool = Fal
         hermes, alerts=args.alerts, brief=args.brief, agents_channel=args.agents_channel, timezone=args.timezone
     )
     try:
+        if args.team or args.owner:
+            return run_team_setup(home, choices, parse_team(hermes, args.team, args.owner), cli)
         check_choices(home, choices)
         write_starter(home, starter_config(choices))
     except FileExistsError:
@@ -529,6 +545,21 @@ def run_setup(args: argparse.Namespace, home: Path, *, inside_hermes: bool = Fal
         print(str(error), file=sys.stderr)
         return 2
     print(next_steps(home, choices, cli))
+    return 0
+
+
+def run_team_setup(home: Path, choices: Choices, team: Team, cli: str) -> int:
+    steps = team_steps(home, team, cli, docker=shutil.which("docker") is not None)
+    routes, raw = current_routes(team)
+    script = team_script(team, team_commands(team, home, routes), raw)
+    try:
+        check_choices(home, choices)
+        write_starter(home, team_config(starter_config(replace(choices, send_as=SENDER)), team))
+        intro = next_steps(home, choices, cli, steps)
+    except FileExistsError:
+        intro = "\n".join([blocks_to_add(home, team), *steps])
+    write_script(home, script)
+    print(intro)
     return 0
 
 

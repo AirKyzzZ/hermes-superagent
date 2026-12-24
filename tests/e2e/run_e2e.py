@@ -579,6 +579,81 @@ def scenario_kanban(work: Path) -> None:
     check("kanban: the item stays open until its source closes it", ledger.get(item.id).is_open)
 
 
+ROUTE_PROBE = """
+import json, sys
+from gateway.profile_routing import match_profile_route, parse_profile_routes
+routes = parse_profile_routes(json.loads(sys.argv[1]))
+found = [match_profile_route(routes, "discord", guild_id="1", chat_id=chat) for chat in ("42", "9", "8")]
+print([route.profile if route else None for route in found])
+"""
+
+
+def scenario_team(work: Path) -> None:
+    hermes_home = work / "team-hermes"
+    plugin = hermes_home / "plugins" / "hermes-superagent"
+    shutil.copytree(REPO, plugin, ignore=shutil.ignore_patterns(".git", "__pycache__", "assets", ".venv"))
+    os.environ["HERMES_HOME"] = str(hermes_home)
+    existing = {"name": "ops", "platform": "discord", "chat_id": "9", "profile": "ops"}
+    owner = {
+        "security": {"allow_lazy_installs": False},
+        "gateway": {"profile_routes": [existing]},
+        "terminal": {"cwd": str(work), "docker_volumes": ["/home:/host"], "docker_forward_env": ["GITHUB_TOKEN"]},
+    }
+    (hermes_home / "config.yaml").write_text(yaml.safe_dump(owner), encoding="utf-8")
+    (hermes_home / ".env").write_text("DISCORD_BOT_TOKEN=made-up-bot-token\n", encoding="utf-8")
+    hermes("plugins", "enable", "hermes-superagent")
+    home = work / "team"
+    options = ("--team", "discord:42", "--owner", "7", "--alerts", "discord:42")
+    written = hermes("superagent", "--home", str(home), "setup", *options)
+    print("team setup:", written.returncode, written.stdout[-1500:], written.stderr[-500:], flush=True)
+    check("team: setup writes the config and the script", written.returncode == 0 and (home / "team-setup.sh").exists())
+    if written.returncode != 0:
+        return
+    script = home / "team-setup.sh"
+    text = script.read_text(encoding="utf-8")
+    script.write_text(text.replace("AirKyzzZ/hermes-superagent", f"file://{REPO}"), encoding="utf-8")
+    ran = subprocess.run(["sh", str(script)], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    print("team script:", ran.returncode, ran.stdout[-3000:], ran.stderr[-3000:], flush=True)
+    check("team: every command in the script runs", ran.returncode == 0, ran.stderr[-600:])
+    for name in ("router", "worker", "watchdog"):
+        status = hermes("-p", name, "superagent", "status")
+        check(f"team: {name} loads the plugin on the shared home", status.returncode == 0, status.stderr[-300:])
+        role = hermes("-p", name, "config", "get", "plugins.entries.hermes-superagent.settings.role")
+        check(f"team: {name} has its role", role.stdout.strip() == name, role.stdout + role.stderr[-300:])
+    wanted = {"cwd": ".", "docker_volumes": "[]", "docker_forward_env": "[]", "backend": "docker"}
+    kept = {key: hermes("-p", "worker", "config", "get", f"terminal.{key}").stdout.strip() for key in wanted}
+    check("team: the worker has none of the owner's folders or forwarded variables", kept == wanted, kept)
+    holders = [
+        str(path.relative_to(hermes_home))
+        for path in (hermes_home / "profiles").rglob("*")
+        if path.name in (".env", "config.yaml") and "made-up-bot-token" in path.read_text(encoding="utf-8")
+    ]
+    check("team: no new profile holds the bot token", not holders, holders)
+    again = subprocess.run(["sh", str(script)], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    refused_again = again.returncode == 1 and "router profile already exists" in again.stderr
+    check("team: a second run changes nothing and says why", refused_again, again.stderr[-600:])
+    source = Path(shutil.which("hermes") or "hermes").resolve().parents[2]
+    stored = hermes("-p", "default", "config", "get", "gateway.profile_routes", "--json")
+    probe = subprocess.run(
+        [sys.executable, "-c", ROUTE_PROBE, stored.stdout],
+        env={**os.environ, "PYTHONPATH": str(source)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    routed = probe.stdout.strip()
+    check(
+        "team: hermes sends the channel to the router and keeps the other route",
+        routed == "['router', 'ops', None]",
+        routed + probe.stderr[-300:],
+    )
+    tools = hermes("-p", "router", "tools", "list", "--platform", "discord")
+    refused = [re.search(rf"disabled +{name}\b", tools.stdout) is not None for name in ("terminal", "file")]
+    check("team: the router has no terminal or file tools on that platform", all(refused), tools.stdout[:800])
+    doctor = hermes("-p", "watchdog", "superagent", "doctor", "--no-poll")
+    check("team: doctor has no failures", doctor.returncode == 0, doctor.stdout[-800:] + doctor.stderr[-300:])
+
+
 def scenario_host_env() -> None:
     found = subprocess.run(["pgrep", "-f", "gateway run"], capture_output=True, text=True, check=False)
     pids = found.stdout.split()
@@ -646,6 +721,7 @@ def main() -> int:
         scenario_environment_untouched(hermes_home)
         scenario_kanban(work)
         stage_router(work, log)
+        scenario_team(work)
     finally:
         show_logs(hermes_home, work)
         model.terminate()
