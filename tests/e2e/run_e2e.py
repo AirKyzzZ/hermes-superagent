@@ -563,7 +563,7 @@ def scenario_kanban(work: Path) -> None:
     again, _ = put()
     listed = hermes("kanban", "list", "--archived", "--json")
     board = json.loads(listed.stdout or "[]") if listed.returncode == 0 else []
-    mine = [entry for entry in board if entry.get("title") == "Renew the passport"]
+    mine = [entry for entry in board if entry.get("title") == f"tasks {item.handle}: Renew the passport"]
     check("kanban: running it twice leaves one card", again == 0 and len(mine) == 1, listed.stdout[-400:])
     hermes("kanban", "dispatch", "--json")
     after = hermes("kanban", "show", card, "--json")

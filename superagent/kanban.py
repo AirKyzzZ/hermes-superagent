@@ -22,16 +22,18 @@ class KanbanError(RuntimeError):
     pass
 
 
+def shown_title(item: Item) -> str:
+    return _flat(redact(sanitize(item.title)))[:TITLE_LIMIT]
+
+
 def card_title(item: Item) -> str:
-    return _flat(redact(sanitize(item.title)))[:TITLE_LIMIT] or item.handle
+    return f"{item.connector} {item.handle}: {shown_title(item) or 'untitled'}"
 
 
 def card_body(item: Item) -> str:
+    text = "\n\n".join(part for part in (item.title, item.url, item.excerpt.strip()) if part)
     lines = [f"From {item.connector}, ledger item {item.handle}"]
-    if item.url:
-        lines.append(_flat(redact(sanitize(item.url))))
-    text = "\n\n".join(part for part in (item.title, item.excerpt.strip()) if part)
-    lines += ["", frame_untrusted(f"{item.connector} item {item.handle}", redact(text))]
+    lines += ["", frame_untrusted(f"{item.connector} item {item.handle}", redact(sanitize(text)))]
     lines += ["", "Added from the superagent ledger, which closes this item only when its source confirms it closed."]
     return "\n".join(lines) + "\n"
 
@@ -109,7 +111,7 @@ def _sync_one(
         key = f"kanban-done:{task}"
         if not ledger.announced(item.id, key):
             if channel:
-                where = f"{card_title(item)} [{item.connector}] ({item.handle})"
+                where = f"{shown_title(item)} [{item.connector}] ({item.handle})"
                 notify(channel, f"Kanban card {task} is {status}, but {where} is still open at its source.")
             ledger.note(
                 item.id, NOTE_ACTOR, f"kanban card {task} is {status}, the item stays open until its source closes it"
