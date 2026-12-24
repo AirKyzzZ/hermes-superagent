@@ -33,7 +33,7 @@ The working plan of the agent that maintains this repo between the owner's revie
 | 9 | Plain-text relays with links stripped | A worker's report is model output built from untrusted text, and it reaches a chat as a message from your bot. A link in it is a phishing vector the gate can't see | M |
 | 10 | A quota gate on CodexBar, done in #114 | Listed under Next. New work waits when the Claude quota is under a floor, and the brief says what's held | M |
 | 11 | Adopt the new Hermes plugin API | `register_idle_task` was the hope for replacing the cron line, a setup step people get wrong. 1.0.2's docs rule it out: hourly at best, after the host goes idle, while the tick runs every two minutes. The cron line stays | dropped |
-| 12 | `setup --team` for the three-profile Hermes install | The Hermes setup is about ten commands and hasn't run end to end. One command that prints, then applies, them would remove the biggest drop-off. Needs proof in the e2e job first | L, later |
+| 12 | `setup --team` for the three-profile Hermes install, done in #126 | The Hermes setup was about ten commands, and the router they made never got a bot token. Setup now writes the config and a script, and the e2e job runs that script on every Hermes version | L |
 
 ## Side panel, the owner's top ask
 

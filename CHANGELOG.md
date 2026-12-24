@@ -6,6 +6,7 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 
 ### Added
 
+- `setup --team discord:CHANNEL --owner USER` writes the config for a router, a worker and a watchdog, and a script with the Hermes commands that create them. It changes nothing in Hermes until you run that script. CI runs it on every Hermes version it tests.
 - `[worker] env` lists variables passed through to workers, such as `ANTHROPIC_API_KEY` for a Claude Code worker. Before, a worker only ever got a fixed set, so an API key had to be replaced by a login.
 - Claude Code can be the worker: [a tested `[worker]` block](docs/claude-code-worker.md) runs `claude -p` on the brief without your user settings, with only edits in its directory and `superagent report` allowed, and its reports reach the ticket and relay like a Hermes worker's. `[worker] argv` also takes `{ticket}` and `{workdir}`, and an unknown placeholder is refused when the config loads.
 - The connector guide has a Linear block, a `command` connector over Linear's GraphQL API with `curl`, for open issues assigned to you. `curl` reads the key from a file only you can read, so it never shows in a command line. A vanished issue only closes once Linear says it's completed or canceled, through the new `confirm_item`, the dotted path to the item when a `confirm_argv` answer wraps it.
