@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -21,6 +22,7 @@ from .connectors import ConnectorError
 from .digest import build_digest, send_digest
 from .doctor import Status, diagnose
 from .domain import ReportState, Trigger
+from .kanban import KanbanError, create_card
 from .ledger import Item, ItemState, Ledger, LedgerError
 from .panel import DEFAULT_PORT, allowed_hosts, panel_token, serve, snapshot
 from .parity import PastTask, PastTaskError, compare, load_past_tasks
@@ -103,6 +105,8 @@ def setup_parser(parser: argparse.ArgumentParser) -> None:
     snooze = ledger_commands.add_parser("snooze", help="hide an item from reconciliation until a date")
     snooze.add_argument("item")
     snooze.add_argument("--until", required=True, help="ISO date or date and time, local time")
+    kanban = ledger_commands.add_parser("kanban", help="put an item on the Hermes Kanban board, blocked and unassigned")
+    kanban.add_argument("item")
     panel = commands.add_parser("panel", help="serve a live page of what needs you, workers, sessions and sources")
     panel.add_argument("--port", type=int, default=DEFAULT_PORT, help="port on 127.0.0.1")
     panel.add_argument("--json", action="store_true", help="print one snapshot instead of serving the page")
@@ -238,6 +242,8 @@ def run_command(
         return 1 if any(check.status is Status.FAIL for check in checks) else 0
     if args.superagent_command == "ledger":
         ensure_set_up(home)
+        if args.ledger_command == "kanban":
+            return run_kanban(args, Ledger(home / DB_FILENAME), load_config(home).kanban_argv)
         return run_ledger(args, Ledger(home / DB_FILENAME))
     runtime = open_runtime(home, cli_name(inside_hermes))
     if args.superagent_command == "digest":
@@ -557,6 +563,31 @@ def run_ledger(args: argparse.Namespace, ledger: Ledger) -> int:
         print(str(error), file=sys.stderr)
         return 1
     print(json.dumps({"item": item.handle, "state": item.state.value, "snoozed_until": item.snoozed_until}))
+    return 0
+
+
+def run_kanban(args: argparse.Namespace, ledger: Ledger, argv: tuple[str, ...]) -> int:
+    if not argv:
+        print('set argv under [kanban], such as ["hermes", "kanban"], to use the Kanban board', file=sys.stderr)
+        return 1
+    try:
+        item = ledger.get(args.item)
+        if item.kanban_task:
+            print(f"{item.handle} is already Kanban card {item.kanban_task}")
+            return 0
+        if not item.is_open:
+            print(f"{item.handle} is {item.state.value}, so it stays off the Kanban board", file=sys.stderr)
+            return 1
+        task = create_card(argv, item)
+        ledger.link_kanban(item.id, task)
+    except (LedgerError, KanbanError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    hermes = shlex.join(argv)
+    print(
+        f"{item.handle} is Kanban card {task}, blocked and unassigned. "
+        f"To start it: {hermes} assign {task} <profile> && {hermes} unblock {task}"
+    )
     return 0
 
 

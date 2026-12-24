@@ -29,6 +29,8 @@ A tracked item stays open until its source confirms it closed or you close it wi
 
 Connectors only read. The one exception is `relaunch = true` on `agents`, off by default, which types `continue` into a stopped session.
 
+To hand a tracked item to Hermes's own Kanban board, blocked until you start it, see [Hand an item to the Hermes Kanban](../README.md#hand-an-item-to-the-hermes-kanban).
+
 Gmail, WhatsApp and Google Calendar were built from each tool's source, and Linear from its API docs, with synthetic test data, and haven't run against a real account yet. Read what `doctor` says the first time you turn one on.
 
 Every setting is in the [configuration table](../README.md#configuration).

@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS source_runs (
 _MIGRATIONS: tuple[str, ...] = (
     "ALTER TABLE items ADD COLUMN confirm_attempt REAL",
     "ALTER TABLE items ADD COLUMN last_briefed REAL",
+    "ALTER TABLE items ADD COLUMN kanban_task TEXT",
 )
 
 
@@ -131,6 +132,7 @@ class Item:
     snoozed_until: float | None
     ticket_id: str | None
     last_briefed: float | None = None
+    kanban_task: str | None = None
 
     @property
     def is_open(self) -> bool:
@@ -342,6 +344,28 @@ class Ledger:
             row = _find(connection, reference)
             state = ItemState(row["state"])
             _log(connection, row["id"], time.time(), actor, state, state, row["area"], note, None)
+
+    def link_kanban(self, reference: str, task: str) -> Item:
+        with self._connect() as connection:
+            row = _find(connection, reference)
+            if row["kanban_task"] not in (None, task):
+                raise LedgerError(f"{row['handle']} is already kanban card {row['kanban_task']}")
+            now = time.time()
+            connection.execute("UPDATE items SET kanban_task = ? WHERE id = ?", (task, row["id"]))
+            state = ItemState(row["state"])
+            note = f"kanban card {task}"
+            if state in CLOSED_STATES or state is ItemState.ASSIGNED:
+                _log(connection, row["id"], now, "owner", state, state, row["area"], note, None)
+            else:
+                _move(connection, row, now, "owner", ItemState.ASSIGNED, note, None)
+            return _reload(connection, row["id"])
+
+    def kanban_items(self) -> list[Item]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM items WHERE kanban_task IS NOT NULL ORDER BY first_seen"
+            ).fetchall()
+        return [item_from_row(row) for row in rows]
 
     def snooze(self, reference: str, until: float, actor: str) -> Item:
         if actor != "owner":
@@ -713,4 +737,5 @@ def item_from_row(row: sqlite3.Row) -> Item:
         snoozed_until=row["snoozed_until"],
         ticket_id=row["ticket_id"],
         last_briefed=row["last_briefed"],
+        kanban_task=row["kanban_task"],
     )
