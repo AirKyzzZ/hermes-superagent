@@ -18,6 +18,7 @@ from .config import DB_FILENAME, WORKDIRS_DIRNAME, Config, command_for, load_con
 from .connectors import Connector, build_connector
 from .connectors.agents import AgentsConnector
 from .domain import Ticket
+from .kanban import sync_kanban
 from .ledger import Ledger
 from .polling import SourceWarning, poll_sources
 from .quota import Held, QuotaGate
@@ -35,6 +36,7 @@ TICK_LOCK_FILENAME = "tick.lock"
 LOCK_RECORD_BYTES = 300
 IGNORED_TRIGGER_RETENTION_SECONDS = 7 * 24 * 3600.0
 POLL_BUDGET_SHARE = 0.5
+KANBAN_BUDGET_SHARE = 0.1
 SOURCE_TICKET = "sources"
 JUDGE_ALERT_KEY = "watchdog: drift judge"
 
@@ -232,6 +234,17 @@ def _run_phases(runtime: Runtime, judge: DriftJudge | None, assessor: Assessor |
     except Exception as error:
         logger.exception("relaunching failed")
         errors.append(f"relaunch: {error}")
+    try:
+        sync_kanban(
+            runtime.ledger,
+            runtime.config.kanban_argv,
+            runtime.config.kanban_channel,
+            lambda channel, text: runtime.store.queue_message(SOURCE_TICKET, channel, chat_safe(text)),
+            runtime.config.tick_deadline_seconds * KANBAN_BUDGET_SHARE,
+        )
+    except Exception as error:
+        logger.exception("syncing the kanban board failed")
+        errors.append(f"kanban: {error}")
     try:
         send_brief_when_due(runtime)
     except Exception as error:

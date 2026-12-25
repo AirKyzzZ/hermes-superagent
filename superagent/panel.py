@@ -121,7 +121,13 @@ def _schema_ready(connection: sqlite3.Connection) -> bool:
         for table in ("tickets", "items", "sources")
         for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
     }
-    needed = {("tickets", "queued_at"), ("tickets", "project"), ("items", "last_briefed"), ("sources", "confirm_error")}
+    needed = {
+        ("tickets", "queued_at"),
+        ("tickets", "project"),
+        ("items", "last_briefed"),
+        ("items", "kanban_task"),
+        ("sources", "confirm_error"),
+    }
     return needed <= columns
 
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -20,8 +22,10 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
+from superagent.cli import main as superagent  # noqa: E402
 from superagent.domain import RepairAction, Trigger  # noqa: E402
-from superagent.runtime import Runtime, open_runtime  # noqa: E402
+from superagent.ledger import Ledger, SourceItem  # noqa: E402
+from superagent.runtime import Runtime, open_runtime, tick  # noqa: E402
 from superagent.watchdog import WatchdogPolicy, check_once  # noqa: E402
 
 PORT = 18999
@@ -532,6 +536,49 @@ def scenario_setup(work: Path) -> None:
     check("doctor: a fresh setup has no failures", doctor.returncode == 0 and sending, doctor.stdout[-800:])
 
 
+def scenario_kanban(work: Path) -> None:
+    home = work / "kanban"
+    home.mkdir()
+    (home / "superagent.toml").write_text(
+        '[channels]\nalerts = "discord:alerts"\n\n[kanban]\nargv = ["hermes", "kanban", "--board", "default"]\n',
+        encoding="utf-8",
+    )
+    ledger = Ledger(home / "superagent.db")
+    item = ledger.record("tasks", SourceItem("k1", "Renew the passport", excerpt="Before the trip"))
+
+    def put() -> tuple[int, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = superagent(["--home", str(home), "ledger", "kanban", item.handle])
+        print("ledger kanban:", code, out.getvalue().strip(), err.getvalue().strip(), flush=True)
+        return code, out.getvalue()
+
+    code, said = put()
+    card = ledger.get(item.id).kanban_task or ""
+    check("kanban: the owner's command puts the item on the board", code == 0 and bool(card), said)
+    shown = hermes("kanban", "show", card, "--json")
+    task = json.loads(shown.stdout).get("task", {}) if shown.returncode == 0 else {}
+    blocked = (task.get("status"), task.get("assignee")) == ("blocked", None)
+    check("kanban: the card is blocked and unassigned", blocked, shown.stdout[-400:] + shown.stderr[-300:])
+    again, _ = put()
+    listed = hermes("kanban", "list", "--archived", "--json")
+    board = json.loads(listed.stdout or "[]") if listed.returncode == 0 else []
+    mine = [entry for entry in board if entry.get("title") == f"tasks {item.handle}: Renew the passport"]
+    check("kanban: running it twice leaves one card", again == 0 and len(mine) == 1, listed.stdout[-400:])
+    hermes("kanban", "dispatch", "--json")
+    after = hermes("kanban", "show", card, "--json")
+    still = json.loads(after.stdout).get("task", {}) if after.returncode == 0 else {}
+    held = (still.get("status"), still.get("assignee")) == ("blocked", None)
+    check("kanban: a dispatcher pass leaves it blocked and unassigned", held, after.stdout[-400:] + after.stderr[-300:])
+    completed = hermes("kanban", "complete", card, "--force", "--result", "finished by hand in the e2e")
+    check("kanban: hermes completes the card", completed.returncode == 0, completed.stderr[-300:])
+    result = tick(open_runtime(home))
+    notice = f"Kanban card {card} is done, but Renew the passport [tasks] ({item.handle}) is still open at its source."
+    queued = [text for _, channel, text in result.delivered if channel == "discord:alerts"]
+    check("kanban: the tick queues the done notice", queued == [notice], [*result.errors, *queued])
+    check("kanban: the item stays open until its source closes it", ledger.get(item.id).is_open)
+
+
 ROUTE_PROBE = """
 import json, sys
 from gateway.profile_routing import match_profile_route, parse_profile_routes
@@ -672,6 +719,7 @@ def main() -> int:
         scenario_stop(opened, log)
         scenario_host_env()
         scenario_environment_untouched(hermes_home)
+        scenario_kanban(work)
         stage_router(work, log)
         scenario_team(work)
     finally:

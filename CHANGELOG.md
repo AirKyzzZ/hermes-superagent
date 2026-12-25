@@ -20,6 +20,7 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 - `[worker] max_running` caps how many workers run at once. Tasks past the cap wait in a queue, say so once, and start oldest first as workers finish, so a burst of requests doesn't start a model session each at the same moment.
 - The panel shows a line per agents host above its Claude Code sessions: ok, not hooked, retrying or unreachable with the last error, not polled recently when the tick skipped it, and when it last answered. Sessions from a host that failed 3 polls in a row are dimmed and marked stale, and their card says the host is unreachable. Before, only `doctor` warned about a missing hook and a sleeping host looked healthy.
 - `[worker] quota_floor` holds new work while CodexBar reports the Claude quota under a floor, in percent left. Held tasks wait in the `max_running` queue, say so once, and start oldest first once a fresh reading is back above. A missing or stale reading holds nothing and `doctor` says so, and the brief lists what's held.
+- `superagent ledger kanban <item>` puts a ledger item on the Hermes Kanban board, blocked and with no assignee, so nothing starts until you assign and unblock it. Each tick reads the board once: a card that's done while its item is still open is said once on `[kanban] channel`, the alerts channel by default, and the item stays open until its source closes it, and an item that closes leaves one comment on its card. Set `[kanban] argv` to turn it on.
 
 ### Changed
 

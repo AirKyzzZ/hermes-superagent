@@ -223,10 +223,11 @@ def test_an_escalation_leaves_once_someone_asks_again_on_its_thread(tmp_path: Pa
     assert "escalation" not in [card["kind"] for card in attention]
 
 
-def test_a_database_from_an_older_version_asks_for_a_tick(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("table", "column"), [("tickets", "queued_at"), ("items", "kanban_task")])
+def test_a_database_from_an_older_version_asks_for_a_tick(tmp_path: Path, table: str, column: str) -> None:
     config = busy_home(tmp_path)
     with closing(sqlite3.connect(tmp_path / DB_FILENAME)) as connection:
-        connection.execute("ALTER TABLE tickets DROP COLUMN queued_at")
+        connection.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
         connection.commit()
     assert "run a tick" in str(snapshot(tmp_path, config)["missing"])
 

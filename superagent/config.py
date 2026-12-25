@@ -37,11 +37,13 @@ _KNOWN_KEYS = {
         "triage",
         "areas",
         "briefs",
+        "kanban",
     },
     "sources": {"policy", "allow", "bots", "pass_strangers", "notify", "via_router"},
     "semantic": {"name", "text", "mode"},
     "worker": {"argv", "allow_same_user", "env", "max_running", "on_behalf_of", "quota_floor", "quota_source"},
     "outbound": {"argv"},
+    "kanban": {"argv", "channel"},
     "digest": {"channel"},
     "channels": {"alerts", "brief", "briefs"},
     "briefs": {"notes", "repos", "daily_limit"},
@@ -80,6 +82,8 @@ class Config:
     brief_notes: str = ""
     brief_repos: Mapping[str, str] = field(default_factory=dict)
     briefs_daily_limit: int = 20
+    kanban_argv: tuple[str, ...] = ()
+    kanban_channel: str = ""
 
 
 class ConfigError(ValueError):
@@ -180,6 +184,14 @@ def parse_config(raw: str) -> Config:
         raise ConfigError('[briefs] repos maps owner/repo to a path, such as { "your-org/app" = "~/code/app" }')
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
         raise ConfigError("[briefs] daily_limit must be a whole number, 0 or more")
+    kanban_argv = _argv(data, "kanban")
+    if "kanban" in data and not kanban_argv:
+        raise ConfigError(
+            '[kanban] argv is required: the hermes kanban command, such as ["hermes", "kanban", "--board", "default"]'
+        )
+    kanban_channel = _table(data, "kanban").get("channel", alerts_channel)
+    if not isinstance(kanban_channel, str):
+        raise ConfigError("[kanban] channel must be a string such as discord:123")
     return Config(
         rules,
         worker_argv,
@@ -207,6 +219,8 @@ def parse_config(raw: str) -> Config:
         brief_notes=notes,
         brief_repos=dict(repos),
         briefs_daily_limit=limit,
+        kanban_argv=kanban_argv,
+        kanban_channel=kanban_channel,
     )
 
 
@@ -268,7 +282,7 @@ def _reject_unknown_keys(data: dict[str, object]) -> None:
     for rule in semantic:
         if unknown := set(rule) - _KNOWN_KEYS["semantic"]:
             problems.append(f"unknown keys in [[semantic]]: {sorted(unknown)}")
-    for section in ("worker", "outbound", "digest", "channels", "heartbeat", "tick", "brief", "briefs"):
+    for section in ("worker", "outbound", "digest", "channels", "heartbeat", "tick", "brief", "briefs", "kanban"):
         body = data.get(section) or {}
         if not isinstance(body, dict):
             problems.append(f"[{section}] must be a table")

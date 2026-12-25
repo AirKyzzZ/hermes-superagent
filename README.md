@@ -391,6 +391,19 @@ The rendered prompt becomes the goal, the comment's author is checked against `a
 
 Each task can run as its own `claude -p` session, started from `[worker] argv` with the brief, the ticket and the worker's directory, and reporting with `superagent report`. The same router or `superagent ingest`, watchdog and relay drive it, and it needs no Hermes. [The Claude Code worker guide](docs/claude-code-worker.md) has a tested `[worker]` block, what each flag allows and the limits.
 
+### Hand an item to the Hermes Kanban
+
+Hermes has its own Kanban board, with a dispatcher that starts workers on ready cards. `superagent ledger kanban <item>` puts one ledger item on it. Only your command does that, never a rule, a model or the tick, because anyone can write an issue or a mail. The card is created blocked and with no assignee, so Hermes never dispatches it while it stays blocked:
+
+```bash
+hermes superagent ledger kanban it-7f3k
+hermes kanban assign <card> <profile> && hermes kanban unblock <card>
+```
+
+It's never put in triage, because Hermes splits triage cards into children and starts them on its own. The card's title starts with the item's source and handle. Inside the card, the item's title, address and text are redacted as for chat and framed as untrusted data, the way a worker's brief is. Running the command again prints the same card, and a closed item is refused. Each tick reads the board once. A card that's done or archived while its item is still open is said once on `[kanban] channel` and noted in the ledger, and the item stays open: only its source closes it. An item that closes while its card is still open leaves one comment on the card. The item keeps its ledger state, since the card isn't a superagent worker.
+
+Unblocking is what starts the card. With `kanban.default_assignee` set in Hermes, an unblock alone dispatches it, and an agent with the `kanban_unblock` tool can unblock it after reading the card. Read the card before an agent does, or keep that tool away from agents that read cards you haven't. Put `--board default` in `argv` too: without it, Hermes uses whichever board is current, and after a `boards switch` every linked card looks gone.
+
 ## Configuration
 
 `superagent.toml` lives in the shared directory, and edits to its rules apply without a restart. Unknown keys and values of the wrong type are refused. If an edit is refused, for bad TOML, an unknown key, a wrong type or a missing value, the plugin keeps running on the last good copy while every tick fails with the error until it's fixed. Hermes gives hooks no mention flag, so chat messages always count as addressed, and team rules only see listed bots and `ingest` events for now.
@@ -417,6 +430,8 @@ Each task can run as its own `claude -p` session, started from `[worker] argv` w
 | `[channels] alerts` | none | Where alerts go. An alert is sent when a tick error has lasted `alert_after_seconds`, and "Resolved" follows once it has stayed clear as long. A tick stopped at its deadline, one stuck holding the lock, or a source warning is alerted at once. With no channel set, an alert waits for one for as long as its problem lasts |
 | `[tick] deadline_seconds` | `600` | A CLI tick running longer is stopped. A tick that finds the lock held longer than this fails loudly instead of skipping |
 | `[tick] alert_after_seconds` | `300` | How long a tick error has to last before it's alerted |
+| `[kanban] argv` | none, so it's off | The `hermes kanban` command, such as `["hermes", "kanban", "--board", "default"]`, used by `superagent ledger kanban` and the tick's look at the board, see [Hand an item to the Hermes Kanban](#hand-an-item-to-the-hermes-kanban) |
+| `[kanban] channel` | `[channels] alerts` | Where a done card whose item is still open is said. `""` keeps it to a ledger note |
 | `[heartbeat] argv` | none | Runs after every tick with no errors, such as a ping to an external uptime check, so a dead timer gets noticed from outside |
 | `[channels] brief`, `[brief] hour`, `timezone` | none, `8`, `UTC` | The daily brief goes to `brief` once a day, from `hour` until the next day's `hour`, so a box that was down catches up. It lists source problems, what waits on you, what vanished from a source, what reopened, what's new since the last brief, what got ignored and why, and the day's readings. Every other open item shows at least once every `stale_after`, unless it's snoozed or its worker is running. "Since the last brief" only moves once every part of that brief has been delivered. `superagent brief` prints it now, and `--send` queues it for the next tick instead |
 | `[brief] stale_after` | `3d` | How long an open item can go unlisted before the brief lists it again |
