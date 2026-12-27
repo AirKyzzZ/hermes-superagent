@@ -4,6 +4,8 @@ Notable changes to hermes-superagent. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
 ### Added
 
 - `setup --team discord:CHANNEL --owner USER` writes the config for a router, a worker and a watchdog, and a script with the Hermes commands that create them. It changes nothing in Hermes until you run that script. CI runs it on every Hermes version it tests.
@@ -100,5 +102,6 @@ The first version, built for the Hermes Plugin Hackathon. It needs Hermes 0.22.7
 - Gmail, Google Calendar and WhatsApp were built on synthetic data until real samples arrive.
 - Workers that are Claude Code sessions in tmux or cmux over ssh aren't implemented.
 
-[Unreleased]: https://github.com/AirKyzzZ/hermes-superagent/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/AirKyzzZ/hermes-superagent/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/AirKyzzZ/hermes-superagent/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/AirKyzzZ/hermes-superagent/releases/tag/v0.1.0

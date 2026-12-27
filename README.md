@@ -508,7 +508,7 @@ These are three of the closest plugins in the Hermes catalog. Each solves a diff
 
 | | hermes-superagent | [nerve](https://github.com/keeltrace/hermes-nerve) | [agora](https://github.com/yzy806806/agora) | [diaktoros](https://github.com/coe0718/diaktoros) |
 | --- | --- | --- | --- | --- |
-| **Version** | 0.1.0 | 0.4.15 | 2.0.13 | 0.5.0 |
+| **Version** | 0.1.1 | 0.4.15 | 2.0.13 | 0.5.0 |
 | **Built for** | One agent in front of any work | Supervising agent turns and Kanban work: evidence, token spend, context | A role-based dev team that debates, votes and builds | Unattended pull request review and fixes, plus issue triage and CI repair |
 | **Who you talk to** | A router that can't execute | Your usual Hermes agent | Your usual Hermes agent, with a leader chairing the team | Nobody, GitHub events drive it |
 | **Unit of work** | One worker session per ticket | A Kanban card, on a local or SSH worker | A Kanban task for a role | A pull request |

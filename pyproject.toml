@@ -1,6 +1,6 @@
 [project]
 name = "hermes-superagent"
-version = "0.1.0"
+version = "0.1.1"
 description = "DeepSeek's Super-agent design as a Hermes Agent plugin"
 requires-python = ">=3.11"
 license = "MIT"
